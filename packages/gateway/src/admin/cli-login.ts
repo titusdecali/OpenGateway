@@ -10,8 +10,13 @@ import { createSession, HEADER_SESSION_PREFIX, normalizeCode, randomCode, random
 
 // Long enough to open the browser, sign in, and compare the code.
 export const CLI_LOGIN_TTL_MS = 10 * 60 * 1000
-// Far more starts than a business needs in a minute. Stops anyone from filling the table.
-export const MAX_CLI_LOGINS_PER_MINUTE = 20
+// Far more starts than one person needs in a minute. Counted per client address, so one caller cannot block the rest.
+export const MAX_CLI_LOGINS_PER_CLIENT_PER_MINUTE = 20
+// Only keeps the table small when many addresses start at once. Far above what one client can reach (25 clients at their limit), so it never blocks real use.
+export const MAX_CLI_LOGINS_PER_MINUTE = 500
+// Worst case, every minute of a day at the ceiling: 500 rows x 1440 minutes = 720,000 short rows a day (twice that here: a start row and a count row), about 70 MB. The daily retention
+// job deletes expired rows, and the index on (email, purpose, created_at) keeps the counts fast. It takes a flood from
+// many addresses to get there, and a database holds that much for a day, so the ceiling stays.
 // Slow enough to be cheap for the gateway, fast enough that the person sees the result at once.
 export const CLI_POLL_INTERVAL_SECONDS = 3
 
@@ -36,11 +41,16 @@ type LoginDeps = Pick<Deps, 'db' | 'now'>
 
 const deviceHash = (deviceCode: string) => hashToken(`cli:${deviceCode}`)
 
-/** A new request. Null when too many were started in the last minute. */
-export async function startCliLogin(deps: LoginDeps): Promise<{ deviceCode: string; userCode: string } | null> {
+/** A new request. Null when this client, or all clients together, started too many in the last minute. */
+export async function startCliLogin(deps: LoginDeps, client: string = 'unknown'): Promise<{ deviceCode: string; userCode: string } | null> {
   const now = deps.now()
+  const mine = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
+    .where('purpose', '=', 'cli_start').where('email', '=', client).where('created_at', '>', now - 60_000).executeTakeFirst()
+  if (Number(mine?.n ?? 0) >= MAX_CLI_LOGINS_PER_CLIENT_PER_MINUTE) return null
   const recent = await deps.db.selectFrom('cli_logins').select((eb) => eb.fn.countAll().as('n')).where('created_at', '>', now - 60_000).executeTakeFirst()
   if (Number(recent?.n ?? 0) >= MAX_CLI_LOGINS_PER_MINUTE) return null
+  // One short-lived row per start counts this client. The table has no column for the address, and the retention job clears expired rows.
+  await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`cli-start:${crypto.randomUUID()}`), email: client, purpose: 'cli_start', data: null, created_at: now, expires_at: now + 60_000, used_at: null }).execute()
   const deviceCode = randomValue()
   const userCode = randomCode()
   await deps.db.insertInto('cli_logins').values({

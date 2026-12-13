@@ -116,6 +116,56 @@ test('a setup code is printed once while there is no user, and not again by the 
   expect(logs.filter((l) => l.startsWith('Setup code: '))).toHaveLength(1)
 })
 
+test('a setup code that ten wrong tries used up is renewed by the scheduled run, at most once an hour', async () => {
+  const logs: string[] = []
+  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
+  let t = 1_800_000_000_000
+  const { env } = makeEnv({ PUBLIC_URL: 'https://gw.example.com' })
+  const { ctx, settle } = makeCtx()
+  const w = createWorker({ fetch: okFetch, now: () => t })
+  const codes = () => logs.filter((l) => l.startsWith('Setup code: ')).map((l) => /Setup code: (\S+)/.exec(l)![1]!)
+  const post = (code: string) => call(w, env, ctx, '/admin/api/setup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify({ code, email: 'a@example.com', name: 'A', password: 'correct horse battery' }) })
+  await call(w, env, ctx, '/healthz')
+  const [first] = codes()
+  for (let i = 0; i < 10; i++) expect((await post('AAAA-AAAA')).status).toBe(403)
+  // The same hour: nothing is renewed, even though the code is dead.
+  await w.scheduled({ cron: '* * * * *', scheduledTime: t }, env, ctx)
+  await settle()
+  expect(codes()).toEqual([first])
+  expect((await post(first!)).status).toBe(403)
+  t += 60 * 60 * 1000
+  await w.scheduled({ cron: '* * * * *', scheduledTime: t }, env, ctx)
+  await settle()
+  expect(codes()).toHaveLength(2)
+  expect(logs.at(-1)).toContain('https://gw.example.com/admin')
+  expect((await post(codes()[1]!)).status).toBe(200)
+})
+
+test('a setup code with tries left is not renewed by the scheduled run', async () => {
+  const logs: string[] = []
+  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
+  let t = 1_800_000_000_000
+  const { env } = makeEnv()
+  const { ctx, settle } = makeCtx()
+  const w = createWorker({ fetch: okFetch, now: () => t })
+  await call(w, env, ctx, '/healthz')
+  t += 2 * 60 * 60 * 1000
+  await w.scheduled({ cron: '* * * * *', scheduledTime: t }, env, ctx)
+  await settle()
+  expect(logs.filter((l) => l.startsWith('Setup code: '))).toHaveLength(1)
+})
+
+test('a setup refusal on a Worker says a new code appears in the log within the hour', async () => {
+  const { env } = makeEnv()
+  const { ctx } = makeCtx()
+  const w = createWorker({ fetch: okFetch })
+  const res = await call(w, env, ctx, '/admin/api/setup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify({ code: 'AAAA-AAAA', email: 'a@example.com', name: 'A', password: 'correct horse battery' }) })
+  expect(res.status).toBe(403)
+  const fix = ((await res.json()) as { error: { fix: string } }).error.fix
+  expect(fix).toContain('within the hour')
+  expect(fix).not.toContain('Restart')
+})
+
 test('no setup code is printed once a user exists', async () => {
   const logs: string[] = []
   vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })

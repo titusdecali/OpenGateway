@@ -5,7 +5,7 @@ import type { AdminApp } from './app'
 import { approveCliLogin, CLI_LOGIN_TTL_MS, CLI_POLL_INTERVAL_SECONDS, findCliLogin, pollCliLogin, startCliLogin } from './cli-login'
 import { dayOf, listLocalUsage, localUsageBody, storeLocalUsage } from './local-usage'
 import { parseFilter } from './reports'
-import { publicUser, readBody, requireRole } from './session'
+import { clientAddress, publicUser, readBody, requireRole } from './session'
 
 /** Command-line sign-in and the import of usage that local coding agents report. */
 export function cliRoutes(deps: Deps): (app: AdminApp) => void {
@@ -15,7 +15,7 @@ export function cliRoutes(deps: Deps): (app: AdminApp) => void {
 
     // No session: the CLI has none yet. The device code is the secret, and only its hash is stored.
     app.post('/cli/login', async (c) => {
-      const made = await startCliLogin(deps)
+      const made = await startCliLogin(deps, clientAddress(c, deps.clientIp))
       if (!made) throw fail('rate_limited', 'Too many sign-in requests were started in the last minute.', 'Wait a minute and run the command again.')
       const base = (deps.publicUrl ?? new URL(c.req.url).origin).replace(/\/+$/, '')
       return c.json({

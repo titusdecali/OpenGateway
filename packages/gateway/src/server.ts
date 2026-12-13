@@ -72,6 +72,8 @@ const deps: Deps = {
   site: siteSource({ publicUrl: config.publicUrl, email: emailSender, emailFrom: config.emailFrom, oidc: config.oidc }),
   ...(devFake ? { catalogSources: { ...SOURCES, fake: fakeSource } } : {}),
   defer: (p) => { work.add(p) },
+  // Behind a proxy that sets one header with the visitor's address, the operator names it here. Otherwise the socket address is used.
+  clientIp: { host: 'node', ...(process.env.GW_CLIENT_IP_HEADER?.trim() ? { trustHeader: process.env.GW_CLIENT_IP_HEADER.trim().toLowerCase() } : {}) },
 }
 
 Object.assign(deps, await deps.site!.get(deps))

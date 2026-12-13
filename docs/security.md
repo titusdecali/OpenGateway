@@ -89,6 +89,7 @@ The rule block catches mistakes and obvious leaks. It does not stop a determined
 
 ## Known limits
 
+- Sign-in limits count wrong tries per email and per caller address. On Node, set `GW_CLIENT_IP_HEADER` only when a proxy in front sets that header; with no proxy the socket address is used, and without a real address in front (such as behind a shared proxy that sends no header) all callers share one count.
 - Prompts and answers are sent to the provider you choose. They leave your network. Check each provider's data terms.
 - A provider with a short or odd key (under 12 characters) shows no last 4 characters.
 - The `free` tier can pick a model that is free because it has price 0 and 0. An admin can set that price by hand. Check it.

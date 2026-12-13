@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import { sql } from 'kysely'
 import { bodyLimit } from 'hono/body-limit'
 import { createAdminApp, type AdminApp } from './admin/app'
+import { needsSetup, renewBurntSetupCode } from './admin/signin'
 import { defaultAdminRoutes } from './admin/routes'
 import { mountDashboard, type Dashboard } from './admin/static'
 import { openAIDefaults, parseNative, parseOpenAI } from './envelope'
@@ -77,6 +78,11 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
       return c.json(errorBody(fail('not_signed_in', 'The job secret is missing or wrong.', 'Send the header "Authorization: Bearer <CRON_SECRET>".')), 401)
     }
     const { db, masterKey, fetch, now, email, publicUrl, emailFrom } = deps
+    // Hosts that cannot be restarted get a fresh setup code from the scheduler, as the Worker's scheduled run does.
+    if (deps.setupCodeRenews && await needsSetup(deps.db)) {
+      const code = await renewBurntSetupCode(deps)
+      if (code) console.log(`Setup code: ${code} (open ${deps.publicUrl ?? 'your gateway address'}/admin to finish setup)`)
+    }
     return c.json({ results: await runJobs({ db, masterKey, fetch, now, email, publicUrl, emailFrom }) })
   }
   app.post('/internal/jobs', runCron)

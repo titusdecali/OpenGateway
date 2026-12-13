@@ -3,7 +3,8 @@ import { listNamespaces, readNamespacesFrom } from '../src/admin/access'
 import { authenticate, createToken } from '../src/tokens'
 import { decryptSecret } from '../src/vault'
 import { addUser, client, signedIn, type Client } from './admin-helpers'
-import { makeDeps, seed } from './helpers'
+import { inviteEmail } from '../src/admin/routes-access'
+import { makeDeps, seed, withEmail } from './helpers'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -290,6 +291,53 @@ test('users: create, duplicate email, list, and edit', async () => {
   expect((await json(await as.admin.patch(`/users/${made.id}`, { disabled: false }))).disabled).toBe(false)
   expect(await code(await as.admin.patch('/users/nope', { name: 'x' }))).toBe('not_found')
   expect(await code(await as.admin.patch(`/users/${made.id}`, {}))).toBe('invalid_input')
+})
+
+test('adding a person emails them an invite when email is set up, and says when it could not', async () => {
+  const { deps, as } = await setup()
+  // Signing the test users in gave deps an email sender; take it away to see the no-email answer.
+  deps.email = null
+  expect(await json(await as.admin.post('/users', { email: 'off@example.com', name: 'Off', role: 'viewer' }))).toMatchObject({ invite: 'off' })
+
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  const res = await as.admin.post('/users', { email: 'new@example.com', name: 'New', role: 'engineer' })
+  expect(res.status).toBe(201)
+  expect(await json(res)).toMatchObject({ email: 'new@example.com', invite: 'sent' })
+  const sentInvites = mail.sent.filter((m) => m.to.includes('new@example.com'))
+  const invite = sentInvites[0]
+  if (!invite) throw new Error('no invite was sent')
+  expect(sentInvites).toHaveLength(1)
+  expect(invite).toMatchObject({ from: 'gateway@example.com', subject: '[AI Gateway] Ada added you' })
+  expect(invite.text).toContain('as an engineer')
+  expect(invite.text).toContain('https://gw.example.com/admin')
+  expect(invite.text).toContain('Sign in with an email code')
+
+  mail.failWith(new Error('Cloudflare: E_RECIPIENT_NOT_ALLOWED'))
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const failed = await as.admin.post('/users', { email: 'late@example.com', name: 'Late', role: 'viewer' })
+  expect(failed.status).toBe(201)
+  expect(await json(failed)).toMatchObject({ email: 'late@example.com', invite: 'failed' })
+  expect(errors.mock.calls.flat().join(' ')).toContain('E_RECIPIENT_NOT_ALLOWED')
+})
+
+test('an admin can email the invite again, but not to a person who is turned off', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  const made = await json(await as.admin.post('/users', { email: 'again@example.com', name: 'Again', role: 'viewer' }))
+  expect(await json(await as.admin.post(`/users/${made.id}/invite`, {}))).toEqual({ invite: 'sent' })
+  expect(mail.sent.filter((m) => m.to.includes('again@example.com'))).toHaveLength(2)
+  expect((await as.engineer.post(`/users/${made.id}/invite`, {})).status).toBe(403)
+  expect(await code(await as.admin.post('/users/nope/invite', {}))).toBe('not_found')
+  await as.admin.patch(`/users/${made.id}`, { disabled: true })
+  expect(await code(await as.admin.post(`/users/${made.id}/invite`, {}))).toBe('invalid_input')
+})
+
+test('the invite email escapes names in its HTML', () => {
+  const m = inviteEmail('<b>Eve</b>', 'viewer', 'x@example.com', 'https://gw.example.com/admin')
+  expect(m.html).not.toContain('<b>Eve</b>')
+  expect(m.html).toContain('&lt;b&gt;Eve&lt;/b&gt;')
 })
 
 test('the last admin cannot be disabled or demoted, and a second admin lifts the limit', async () => {

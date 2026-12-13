@@ -13,7 +13,7 @@ export interface InstanceRow { id: number; created_at: number; master_key: strin
 export interface SessionRow { id_hash: string; user_id: string; created_at: number; expires_at: number }
 export interface LoginCodeRow {
   code_hash: string; email: string
-  purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try'
+  purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try' | 'cli_start'
   data: string | null; created_at: number; expires_at: number; used_at: number | null
 }
 export interface LocalUsageRow {

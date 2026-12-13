@@ -1,10 +1,12 @@
 import type { Db } from '../db/types'
+import type { EmailBlock } from '../email/layout'
+import { renderEmail } from '../email/layout'
 import { EmailError } from '../email/types'
 import type { Deps } from '../pipeline'
 import { getSetting } from '../settings'
 import { firstTimes, measureEach, topBy, windowStart, type Scope } from '../spend'
 import { claim, type NewState } from './evaluate'
-import { escapeHtml, money, scopeText } from './message'
+import { money, scopeText } from './message'
 
 type UnusualDeps = Pick<Deps, 'db' | 'now' | 'email' | 'publicUrl'>
 type Kind = 'namespace' | 'actor'
@@ -101,7 +103,7 @@ async function raise(deps: UnusualDeps, from: string | null, f: Found, result: {
   let error: string | null = to.length === 0 ? 'no recipients' : !deps.email || !from ? 'email is not set up' : null
   let emailed = false
   if (!error && deps.email && from) {
-    const msg = await buildEmail(deps, f, limit)
+    const msg = await buildEmail(deps, f, limit, to)
     try {
       await deps.email.send({ from, to, ...msg })
       emailed = true
@@ -133,7 +135,7 @@ async function recipientsOf(db: Db, f: Found): Promise<string[]> {
   return out.filter((a) => { const k = a.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true })
 }
 
-async function buildEmail(deps: UnusualDeps, f: Found, limit: number): Promise<{ subject: string; text: string; html: string }> {
+async function buildEmail(deps: UnusualDeps, f: Found, limit: number, to: string[]): Promise<{ subject: string; text: string; html: string }> {
   const scope: Scope = f.kind === 'namespace' ? { type: 'namespace', value: f.key, exact: true } : { type: 'actor', value: f.key }
   const [namespaces, actors] = await Promise.all([
     topBy(deps.db, scope, 'namespace', f.hourStart, f.hourEnd, TOP_COUNT),
@@ -143,23 +145,32 @@ async function buildEmail(deps: UnusualDeps, f: Found, limit: number): Promise<{
   const hour = `${new Date(f.hourStart).toISOString()} to ${new Date(f.hourEnd).toISOString()}`
   const mean = stats(f.history).mean
   const headline = `Spend for ${label} was ${money(f.value)} in the hour ${hour} (UTC). The usual for this hour of the week is ${money(mean)}. The limit used is ${money(limit)}.`
-  const row = (r: { key: string; spend: number; calls: number }) => `${r.key}: ${money(r.spend)}, ${r.calls} ${r.calls === 1 ? 'call' : 'calls'}`
+  const rowValue = (r: { spend: number; calls: number }) => `${money(r.spend)}, ${r.calls} ${r.calls === 1 ? 'call' : 'calls'}`
   const sections = [{ title: 'Top namespaces', rows: namespaces }, { title: 'Top actors', rows: actors }]
-  let url: string | null = null
-  if (deps.publicUrl) {
-    let base = deps.publicUrl
-    while (base.endsWith('/')) base = base.slice(0, -1)
-    url = `${base}/admin/logs?from=${f.hourStart}&to=${f.hourEnd}&${f.kind}=${encodeURIComponent(f.key)}`
-  }
-  const text = [
-    headline,
-    ...sections.flatMap((s) => ['', `${s.title}:`, ...(s.rows.length ? s.rows.map((r) => `- ${row(r)}`) : ['- none'])]),
-    ...(url ? ['', `Open in the dashboard: ${url}`] : []),
-  ].join('\n')
-  const html = [
-    `<p>${escapeHtml(headline)}</p>`,
-    ...sections.map((s) => `<h3>${s.title}</h3><ul>${s.rows.length ? s.rows.map((r) => `<li>${escapeHtml(row(r))}</li>`).join('') : '<li>none</li>'}</ul>`),
-    ...(url ? [`<p><a href="${escapeHtml(url)}">Open in the dashboard</a></p>`] : []),
-  ].join('\n')
+  let base: string | null = deps.publicUrl
+  while (base && base.endsWith('/')) base = base.slice(0, -1)
+  const url = base ? `${base}/admin/logs?from=${f.hourStart}&to=${f.hourEnd}&${f.kind}=${encodeURIComponent(f.key)}` : null
+
+  const blocks: EmailBlock[] = [
+    { kind: 'paragraph', text: headline },
+    { kind: 'facts', rows: [
+      { label: 'Spend', value: money(f.value) },
+      { label: 'Usual', value: money(mean) },
+      { label: 'Limit', value: money(limit) },
+    ] },
+  ]
+  for (const s of sections) blocks.push({ kind: 'rows', title: s.title, rows: s.rows.map((r) => ({ label: r.key, value: rowValue(r) })) })
+  if (url) blocks.push({ kind: 'button', label: 'Open in the dashboard', href: url })
+  if (base) blocks.push({ kind: 'link', label: 'Change this alert', href: `${base}/admin/alerts?tab=unusual` })
+
+  const { html, text } = renderEmail({
+    kicker: 'UNUSUAL SPEND', title: `Unusual spend: ${label}`,
+    blocks,
+    footer: {
+      host: base ? new URL(base).host : null,
+      recipient: to.length === 1 ? to[0]! : to.length > 1 ? `${to[0]} and ${to.length - 1} more` : 'the admins of this AI Gateway',
+      reason: 'You are receiving this because an app or caller spent much more than its usual amount.',
+    },
+  })
   return { subject: `[AI Gateway] Unusual spend: ${label}`, text, html }
 }

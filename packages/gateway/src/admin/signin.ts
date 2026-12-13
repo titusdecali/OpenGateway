@@ -1,5 +1,5 @@
-import { escapeHtml } from '../alerts/message'
 import type { Db } from '../db/types'
+import { renderEmail } from '../email/layout'
 import type { Deps } from '../pipeline'
 import { hashToken } from '../tokens'
 import { verifyPassword } from './password'
@@ -7,6 +7,25 @@ import { normalizeCode, normalizeEmail, randomCode, randomValue } from './sessio
 
 // One-time codes: the setup code for the first admin, and sign-in codes sent by email.
 // Every code is stored as a hash. Limits are counted from rows, so they hold with more than one server.
+
+/** The sign-in code email's facts, links, and subject line, pulled out so a preview script can render it without a database. */
+export function signinCodeEmail(code: string, minutes: number, email: string, host: string | null) {
+  return {
+    subject: `[AI Gateway] Your sign-in code: ${code}`,
+    ...renderEmail({
+      kicker: 'SIGN-IN CODE', title: 'Your sign-in code',
+      blocks: [
+        // The sentence, not just the big box, carries the code: test helpers across the suite pull
+        // the code out of the plain-text body with a "code is ..." match.
+        { kind: 'paragraph', text: `Your sign-in code is ${code}.` },
+        { kind: 'code', value: code },
+        { kind: 'paragraph', text: `It works once and for ${minutes} minutes.` },
+        { kind: 'note', text: 'If you did not ask for it, ignore this email.' },
+      ],
+      footer: { host, recipient: email, reason: 'You are receiving this because someone asked to sign in to AI Gateway with this email address.' },
+    }),
+  }
+}
 
 // Long enough to find the email and type the code. Short enough that an old email is useless.
 export const SIGNIN_CODE_TTL_MS = 10 * 60 * 1000
@@ -17,8 +36,19 @@ export const MAX_CODES_PER_HOUR = 5
 // 8 characters from 31 gives about 8.5e11 codes. Five tries make a guess hopeless.
 export const MAX_WRONG_TRIES = 5
 const HOUR_MS = 60 * 60 * 1000
-// Far more sign-in starts than a business needs in a minute.
-export const MAX_OIDC_STARTS_PER_MINUTE = 20
+// Far more sign-in starts than one person needs in a minute. Counted per client address, so one caller cannot block the rest.
+export const MAX_OIDC_STARTS_PER_CLIENT_PER_MINUTE = 20
+// Only keeps the table small when many addresses start at once. Far above what one client can reach (25 clients at their limit), so it never blocks real use.
+export const MAX_OIDC_STARTS_PER_MINUTE = 500
+// Worst case, every minute of a day at the ceiling: 500 rows x 1440 minutes = 720,000 short rows a day, about 70 MB. The daily retention
+// job deletes expired rows, and the index on (email, purpose, created_at) keeps the counts fast. It takes a flood from
+// many addresses to get there, and a database holds that much for a day, so the ceiling stays.
+// A burnt setup code is renewed at most this often, so a stranger's wrong tries cannot make the log churn codes.
+const SETUP_RENEW_MS = HOUR_MS
+// The unknown-account log line is written once per address in this time. A flood of requests then writes one line.
+const UNKNOWN_LOG_MS = HOUR_MS
+// Most addresses the unknown-account log remembers. The oldest is dropped first, so memory stays small.
+const MAX_UNKNOWN_LOGGED = 1000
 // The setup code makes the first admin, so guessing must be hopeless. Ten tries is plenty for typing mistakes.
 export const MAX_WRONG_SETUP_TRIES = 10
 /** Wrong setup tries are stored under this value in the email column. No real address looks like it. */
@@ -59,13 +89,30 @@ export async function ensureSetupCodeIfNoneLive(deps: CodeDeps): Promise<string 
   return ensureSetupCode(deps)
 }
 
+/**
+ * For hosts that cannot be restarted. When the live setup code has used up its wrong tries, makes a new one and
+ * returns it to print, at most once an hour. Returns null when nothing needs doing.
+ */
+export async function renewBurntSetupCode(deps: CodeDeps): Promise<string | null> {
+  const now = deps.now()
+  const live = await deps.db.selectFrom('login_codes').select('created_at').where('purpose', '=', 'setup').where('used_at', 'is', null).where('expires_at', '>', now).orderBy('created_at', 'desc').executeTakeFirst()
+  // No live code: the start-up path makes one. A young code: wait, so strangers cannot churn codes.
+  if (!live || live.created_at > now - SETUP_RENEW_MS) return null
+  if (!(await setupTriesUsedUp(deps))) return null
+  return ensureSetupCode(deps)
+}
+
+async function setupTriesUsedUp(deps: CodeDeps): Promise<boolean> {
+  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
+    .where('email', '=', SETUP_TRIES_KEY).where('purpose', '=', 'wrong_try').executeTakeFirst()
+  return Number(wrong?.n ?? 0) >= MAX_WRONG_SETUP_TRIES
+}
+
 /** True when the code is the live setup code. It is marked used, so it works once. */
 export async function useSetupCode(deps: CodeDeps, typed: string): Promise<boolean> {
   const now = deps.now()
-  // After too many wrong tries the code is dead. A restart of the server makes a new one.
-  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
-    .where('email', '=', SETUP_TRIES_KEY).where('purpose', '=', 'wrong_try').executeTakeFirst()
-  if (Number(wrong?.n ?? 0) >= MAX_WRONG_SETUP_TRIES) return false
+  // After too many wrong tries the code is dead. A restart of the server makes a new one, and Workers and Vercel renew it within the hour.
+  if (await setupTriesUsedUp(deps)) return false
   const r = await deps.db.updateTable('login_codes').set({ used_at: now })
     .where('code_hash', '=', await setupHash(normalizeCode(typed))).where('purpose', '=', 'setup')
     .where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst()
@@ -74,18 +121,57 @@ export async function useSetupCode(deps: CodeDeps, typed: string): Promise<boole
   return false
 }
 
+// Wrong password tries and wrong code tries are counted apart, each per email AND client address. A stranger's
+// wrong tries then lock only that stranger out, and a correct emailed code works whatever the password count is.
+// Control characters cannot be in an email (the input check refuses them), so a line break splits the parts safely.
+const triesKey = (kind: 'pw' | 'code', email: string, client: string) => `${kind}\n${email}\n${client}`
+/** Used when a caller passes no client address (tests, scripts). All such callers share one count. */
+const NO_CLIENT = 'unknown'
+
+async function countWrongTries(deps: CodeDeps, key: string): Promise<number> {
+  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
+    .where('email', '=', key).where('purpose', '=', 'wrong_try').where('created_at', '>', deps.now() - SIGNIN_CODE_TTL_MS).executeTakeFirst()
+  return Number(wrong?.n ?? 0)
+}
+
+async function noteWrongTry(deps: CodeDeps, key: string): Promise<void> {
+  const now = deps.now()
+  await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email: key, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
+}
+
+// Addresses already logged as unknown, with the time. Per copy of the server, which is enough to damp a flood.
+// A Map keeps the order of insertion, so the first key is the oldest.
+const unknownLogged = new Map<string, number>()
+
+/** Forgets which unknown addresses were logged. For tests. */
+export const forgetUnknownEmails = () => unknownLogged.clear()
+
+function logUnknownOnce(email: string, now: number): void {
+  const last = unknownLogged.get(email)
+  if (last !== undefined && now - last < UNKNOWN_LOG_MS) return
+  unknownLogged.delete(email)
+  unknownLogged.set(email, now)
+  if (unknownLogged.size > MAX_UNKNOWN_LOGGED) unknownLogged.delete(unknownLogged.keys().next().value!)
+  console.log(`AI Gateway sign-in code: none for ${email}, because no active account has that email.`)
+}
+
 /**
  * Sends a sign-in code to a known, enabled user. It never tells the caller whether the email is
  * known. With no email sender set up, the code is printed to the server log, so the first admin
  * can still get in.
  */
-export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer'>, typedEmail: string): Promise<void> {
+export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer' | 'publicUrl'>, typedEmail: string): Promise<void> {
   const email = normalizeEmail(typedEmail)
+  // All of it runs in the background, so a known and an unknown email answer in the same time: no database work comes first.
+  deps.defer(issueSigninCode(deps, email))
+}
+
+async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer' | 'publicUrl'>, email: string): Promise<void> {
   const now = deps.now()
   // Only the server log says why no code came. The caller gets the same answer either way.
   const user = await deps.db.selectFrom('users').select(['id', 'email', 'disabled_at']).where('email', '=', email).executeTakeFirst()
   if (!user || user.disabled_at !== null) {
-    console.log(`AI Gateway sign-in code: none for ${email}, because no active account has that email.`)
+    logUnknownOnce(email, now)
     return
   }
   const recent = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
@@ -105,30 +191,25 @@ export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | '
     return
   }
   const minutes = SIGNIN_CODE_TTL_MS / 60_000
-  // The send runs in the background. A known and an unknown email then take the same time to answer.
-  deps.defer(sender.send({
-      from: deps.emailFrom, to: [email], subject: `[AI Gateway] Your sign-in code: ${shown}`,
-      text: `Your AI Gateway sign-in code is ${shown}\n\nIt works once and for ${minutes} minutes. If you did not ask for it, ignore this email.`,
-      html: `<p>Your AI Gateway sign-in code is <strong>${escapeHtml(shown)}</strong></p><p>It works once and for ${minutes} minutes. If you did not ask for it, ignore this email.</p>`,
-  }).then(() => {
+  try {
+    await sender.send({ from: deps.emailFrom, to: [email], ...signinCodeEmail(shown, minutes, email, deps.publicUrl ? new URL(deps.publicUrl).host : null) })
     console.log(`AI Gateway sign-in code: emailed to ${email} through ${sender.name}.`)
-  }, (e: unknown) => {
+  } catch (e) {
     // The caller got its answer already. The code goes to the log, as when email is not set up, so the operator
     // can pass it on: a person with no password has no other way in. An EmailError message is a status or an error code.
     console.error(`AI Gateway sign-in code for ${email}: ${shown} (the email failed: ${e instanceof Error ? e.message : 'unknown error'})`)
-  }))
+  }
 }
 
 /**
  * Checks a sign-in code. Returns the user id, or null. A code works once. After too many wrong
- * tries for one email, every code for that email stops working until the tries are 10 minutes old.
+ * tries for one email from one client, every code from that client stops working until the tries are 10 minutes old.
  */
-export async function useSigninCode(deps: CodeDeps, typedEmail: string, typedCode: string): Promise<string | null> {
+export async function useSigninCode(deps: CodeDeps, typedEmail: string, typedCode: string, client: string = NO_CLIENT): Promise<string | null> {
   const email = normalizeEmail(typedEmail)
   const now = deps.now()
-  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
-    .where('email', '=', email).where('purpose', '=', 'wrong_try').where('created_at', '>', now - SIGNIN_CODE_TTL_MS).executeTakeFirst()
-  if (Number(wrong?.n ?? 0) >= MAX_WRONG_TRIES) return null
+  const key = triesKey('code', email, client)
+  if (await countWrongTries(deps, key) >= MAX_WRONG_TRIES) return null
 
   const r = await deps.db.updateTable('login_codes').set({ used_at: now })
     .where('code_hash', '=', await signinHash(email, normalizeCode(typedCode))).where('purpose', '=', 'signin')
@@ -136,7 +217,7 @@ export async function useSigninCode(deps: CodeDeps, typedEmail: string, typedCod
   if (Number(r.numUpdatedRows) === 0) {
     // Tries are stored for real users only, so guesses at made-up addresses cannot fill the table.
     const known = await deps.db.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst()
-    if (known) await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
+    if (known) await noteWrongTry(deps, key)
     return null
   }
   const user = await deps.db.selectFrom('users').select(['id', 'disabled_at']).where('email', '=', email).executeTakeFirst()
@@ -144,18 +225,18 @@ export async function useSigninCode(deps: CodeDeps, typedEmail: string, typedCod
 }
 
 /**
- * Checks an email and password. Returns the user id, or null. Wrong tries count with wrong sign-in
- * codes, so the same 5-tries limit covers both ways in. An unknown email takes as long as a wrong password.
+ * Checks an email and password. Returns the user id, or null. Wrong passwords are counted per email and client,
+ * apart from wrong codes, so a stranger's tries cannot lock the owner out and a correct code still signs in.
+ * An unknown email takes as long as a wrong password.
  */
-export async function usePassword(deps: CodeDeps, typedEmail: string, password: string): Promise<string | null> {
+export async function usePassword(deps: CodeDeps, typedEmail: string, password: string, client: string = NO_CLIENT): Promise<string | null> {
   const email = normalizeEmail(typedEmail)
-  const now = deps.now()
-  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
-    .where('email', '=', email).where('purpose', '=', 'wrong_try').where('created_at', '>', now - SIGNIN_CODE_TTL_MS).executeTakeFirst()
-  if (Number(wrong?.n ?? 0) >= MAX_WRONG_TRIES) return null
+  const key = triesKey('pw', email, client)
+  if (await countWrongTries(deps, key) >= MAX_WRONG_TRIES) return null
   const user = await deps.db.selectFrom('users').select(['id', 'disabled_at', 'password_hash']).where('email', '=', email).executeTakeFirst()
   if (!(await verifyPassword(password, user?.password_hash ?? null))) {
-    if (user) await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
+    // An account with no password has nothing to guess, so it records no try.
+    if (user?.password_hash) await noteWrongTry(deps, key)
     return null
   }
   return user && user.disabled_at === null ? user.id : null
@@ -168,16 +249,21 @@ export const OIDC_STATE_TTL_MS = 10 * 60 * 1000
 const oidcStateHash = (provider: string, state: string) => hashToken(`oidc:${provider}:${state}`)
 
 /** Stores a new state and returns what the provider URL needs. */
-export async function createOidcState(deps: CodeDeps, provider: string): Promise<{ state: string; codeVerifier: string; nonce: string; browser: string } | null> {
+export async function createOidcState(deps: CodeDeps, provider: string, client: string = NO_CLIENT): Promise<{ state: string; codeVerifier: string; nonce: string; browser: string } | null> {
   const now = deps.now()
-  // Each start stores a row, and anyone can start one. The limit keeps the table small.
-  const recent = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
-    .where('purpose', '=', 'oidc_state').where('created_at', '>', now - 60_000).executeTakeFirst()
-  if (Number(recent?.n ?? 0) >= MAX_OIDC_STARTS_PER_MINUTE) return null
+  // Each start stores a row, and anyone can start one. The limits keep the table small: one per client, so a caller
+  // cannot block the others, and a high one for all clients together.
+  const starts = (only: string | null) => {
+    let q = deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n')).where('purpose', '=', 'oidc_state').where('created_at', '>', now - 60_000)
+    if (only !== null) q = q.where('email', '=', only)
+    return q.executeTakeFirst()
+  }
+  if (Number((await starts(client))?.n ?? 0) >= MAX_OIDC_STARTS_PER_CLIENT_PER_MINUTE) return null
+  if (Number((await starts(null))?.n ?? 0) >= MAX_OIDC_STARTS_PER_MINUTE) return null
   // `browser` goes into a cookie. Its hash is stored, so only the browser that started can finish.
   const made = { state: randomValue(), codeVerifier: randomValue(), nonce: randomValue(), browser: randomValue() }
   await deps.db.insertInto('login_codes').values({
-    code_hash: await oidcStateHash(provider, made.state), email: '', purpose: 'oidc_state',
+    code_hash: await oidcStateHash(provider, made.state), email: client, purpose: 'oidc_state',
     data: JSON.stringify({ provider, codeVerifier: made.codeVerifier, nonce: made.nonce, browserHash: await hashToken(`oidc-browser:${made.browser}`) }),
     created_at: now, expires_at: now + OIDC_STATE_TTL_MS, used_at: null,
   }).execute()

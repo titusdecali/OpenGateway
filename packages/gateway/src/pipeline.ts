@@ -13,6 +13,13 @@ import { runRules } from './rules/run'
 import { authenticate, namespaceAllowed, type AuthedToken } from './tokens'
 import { decryptSecret, type MasterKey } from './vault'
 
+/**
+ * How a host tells who is calling. Each host is told by its own platform which header is safe to trust:
+ * Workers: Cloudflare sets `cf-connecting-ip`. Vercel: it overwrites `x-real-ip` and `x-forwarded-for`.
+ * Node: the socket address, or one header the operator names because a proxy in front of the server sets it.
+ */
+export type ClientIpSource = { host: 'workers' | 'vercel' } | { host: 'node'; trustHeader?: string }
+
 export interface Deps {
   db: Db
   masterKey: MasterKey
@@ -31,6 +38,10 @@ export interface Deps {
   site?: import('./site').SiteSource
   /** The From address of emails the gateway sends. Null when it is not set. */
   emailFrom: string | null
+  /** True on hosts that cannot be restarted by the owner (Workers, Vercel). A used-up setup code is then renewed from the log within the hour. */
+  setupCodeRenews?: boolean
+  /** Where the caller's address comes from. Absent means a plain Node server: the socket address. */
+  clientIp?: ClientIpSource
   /** OIDC sign-in providers that are set up, by name. Absent or empty when none is. */
   oidc?: Record<string, import('./admin/oidc-types').OidcClient>
   /** Model-list sources for "Sync now". Absent means the real providers. The dev fake provider adds one. */

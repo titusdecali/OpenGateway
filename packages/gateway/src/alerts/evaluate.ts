@@ -245,7 +245,7 @@ async function notify(c: Ctx, kind: 'breach' | 'recovery', restore: number | nul
       topNamespaces: await topBy(db, scope, 'namespace', c.ws, end, TOP_COUNT, rule.metric),
       topActors: await topBy(db, scope, 'actor_id', c.ws, end, TOP_COUNT, rule.metric),
     }
-    const msg = alertEmail(facts, deps.publicUrl)
+    const msg = alertEmail(facts, deps.publicUrl, plan.to)
     try {
       await deps.email.send({ from: c.from, to: plan.to, ...msg })
       emailed = true
@@ -300,7 +300,7 @@ async function sendSummary(deps: AlertDeps, from: string | null, rule: AlertRule
     const msg = summaryEmail({
       kind, ruleName: rule.name, metric: rule.metric, window: rule.time_window, threshold: rule.threshold,
       items: over.map((c) => ({ scope: scopeText(rule.scope_type, c.scopeValue), value: c.value })),
-    })
+    }, deps.publicUrl, listed)
     try {
       await deps.email.send({ from, to: listed, ...msg })
       emailed = true

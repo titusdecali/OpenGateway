@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { AdminInputError } from '../catalog/admin'
 import { describeError, errorBody, fail, GatewayError } from '../errors'
 import type { Deps } from '../pipeline'
-import { csrfGuard, endSession, isSecure, normalizeEmail, publicUser, readBody, requireRole, sessionUser, startSession, type AdminEnv } from './session'
+import { clientAddress, csrfGuard, endSession, isSecure, normalizeEmail, publicUser, readBody, requireRole, sessionUser, startSession, type AdminEnv } from './session'
 import { openClaimWindow } from '../instance'
 import { rememberAddress } from '../site'
 import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from './password'
@@ -14,8 +14,9 @@ import { createOidcState, enabledUserIdByEmail, needsSetup, sendSigninCode, useO
 // Admin request bodies are small forms. 1 MB is far more than any of them needs.
 const MAX_ADMIN_BODY_BYTES = 1024 * 1024
 
-const email = z.string().min(3).max(200).regex(/^[^@\s,;<>"()]+@[^@\s,;<>"()]+\.[^@\s,;<>"()]+$/, 'not an email address')
 const noControlChars = /^[^\x00-\x1f\x7f]*$/
+// No control characters: an address is written to the server log, and an escape sequence there would reach whoever reads it.
+const email = z.string().min(3).max(200).regex(/^[^@\s,;<>"()]+@[^@\s,;<>"()]+\.[^@\s,;<>"()]+$/, 'not an email address').regex(noControlChars, 'must not hold control characters')
 const personName = z.string().min(1).max(100).regex(noControlChars, 'must not hold control characters')
 const newPassword = z.string().min(MIN_PASSWORD_LENGTH, `must be at least ${MIN_PASSWORD_LENGTH} characters`).max(MAX_PASSWORD_LENGTH)
 
@@ -67,7 +68,9 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     const code = body.code?.trim() ?? ''
     if (code === '' ? !(await openClaimWindow(deps.db, deps.now())) : !(await useSetupCode(deps, code))) {
       throw fail('forbidden', code === '' ? 'This gateway was started more than an hour ago, so it needs the setup code.' : 'The setup code is not right, or it has expired.',
-        'Read the newest "Setup code" line in the server log. Restart the server for a fresh code.')
+        deps.setupCodeRenews
+          ? 'Read the newest "Setup code" line in the server log. After 10 wrong tries a new code appears in the server log within the hour.'
+          : 'Read the newest "Setup code" line in the server log. Restart the server for a fresh code.')
     }
     const id = crypto.randomUUID()
     const created = await deps.db.insertInto('users')
@@ -86,7 +89,7 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
 
   app.post('/signin/password', async (c) => {
     const body = await readBody(c, z.strictObject({ email, password: z.string().min(1).max(MAX_PASSWORD_LENGTH) }))
-    const userId = await usePassword(deps, body.email, body.password)
+    const userId = await usePassword(deps, body.email, body.password, clientAddress(c, deps.clientIp))
     if (!userId) throw fail('forbidden', 'The email or password is not right.', 'Try again. After 5 wrong tries, wait 10 minutes.')
     await startSession(deps, c, userId)
     await rememberAddress(deps, c.req.header('origin'))
@@ -102,7 +105,7 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
 
   app.post('/signin/code', async (c) => {
     const body = await readBody(c, z.strictObject({ email, code: z.string().min(1).max(40) }))
-    const userId = await useSigninCode(deps, body.email, body.code)
+    const userId = await useSigninCode(deps, body.email, body.code, clientAddress(c, deps.clientIp))
     if (!userId) throw fail('forbidden', 'The code is not right, or it has expired.', 'Ask for a new code and try again. After 5 wrong tries, wait 10 minutes.')
     await startSession(deps, c, userId)
     await rememberAddress(deps, c.req.header('origin'))
@@ -115,12 +118,12 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     return deps.oidc[name]!
   }
   // A fixed code only. Nothing from the provider goes into the redirect.
-  const oidcFailed = (c: Context, code: 'not_invited' | 'email_not_verified' | 'state_invalid' | 'provider_error') => c.redirect(`/admin?signin_error=${code}`, 302)
+  const oidcFailed = (c: Context, code: 'not_invited' | 'email_not_verified' | 'state_invalid' | 'provider_error' | 'busy') => c.redirect(`/admin?signin_error=${code}`, 302)
 
   app.get('/signin/oidc/:provider', async (c) => {
     const provider = oidcFor(c.req.param('provider'))
-    const made = await createOidcState(deps, c.req.param('provider'))
-    if (!made) return oidcFailed(c, 'provider_error')
+    const made = await createOidcState(deps, c.req.param('provider'), clientAddress(c, deps.clientIp))
+    if (!made) return oidcFailed(c, 'busy')
     setCookie(c, OIDC_COOKIE, made.browser, {
       httpOnly: true, sameSite: 'Lax', secure: isSecure(deps, c), path: '/admin/api/signin/oidc', maxAge: 600,
     })

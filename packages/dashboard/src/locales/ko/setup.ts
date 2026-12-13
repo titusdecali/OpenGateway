@@ -161,6 +161,7 @@ export default {
   'Your sign-in provider has not confirmed your email address. Confirm it there, then try again.': '로그인 제공업체에서 이메일 주소를 확인하지 않았습니다. 제공업체에서 확인한 뒤 다시 시도하세요.',
   'The sign-in took too long, or was opened twice. Start again.': '로그인 시간이 너무 길었거나 두 번 열렸습니다. 처음부터 다시 시작하세요.',
   'The sign-in provider did not finish the sign-in. Try again, or sign in with an email code.': '로그인 제공업체가 로그인을 완료하지 못했습니다. 다시 시도하거나 이메일 코드로 로그인하세요.',
+  'Too many sign-in attempts. Try again in a minute.': '로그인 시도가 너무 많습니다. 1분 뒤에 다시 시도하세요.',
   'The sign-in did not finish. Try again.': '로그인을 완료하지 못했습니다. 다시 시도하세요.',
   'Enter the code.': '코드를 입력하세요.',
   'Enter the one-time code to finish signing in.': '일회용 코드를 입력해 로그인을 완료하세요.',

@@ -54,7 +54,9 @@ const inviteErrors = ref<Partial<Record<'email' | 'name', string>>>({})
 const inviteError = ref<ApiError | null>(null)
 const inviteBusy = ref(false)
 // After adding: who was added, and the grant result for an engineer. The panel then shows the sign-in message.
-const added = ref<{ name: string; email: string; grantError: ApiError | null } | null>(null)
+// `invite` is what the gateway did with the invite email: sent, failed, or off (no email service set up).
+type InviteResult = 'sent' | 'failed' | 'off'
+const added = ref<{ name: string; email: string; invite: InviteResult; grantError: ApiError | null } | null>(null)
 const dashboardAddress = typeof location === 'undefined' ? '' : `${location.origin}/admin`
 const emailDelivery = computed(() => session.state?.signIn.emailDelivery ?? false)
 const message = computed(() => (added.value
@@ -90,7 +92,7 @@ async function onInviteSubmit() {
   inviteBusy.value = true
   inviteError.value = null
   try {
-    const person = await api<Person>('/users', { body: { email, name, role: invite.value.role } })
+    const person = await api<Person & { invite?: InviteResult }>('/users', { body: { email, name, role: invite.value.role } })
     let grantError: ApiError | null = null
     if (invite.value.role === 'engineer') {
       try {
@@ -100,7 +102,7 @@ async function onInviteSubmit() {
         else throw e
       }
     }
-    added.value = { name, email, grantError }
+    added.value = { name, email, invite: person.invite ?? 'off', grantError }
     await list.reload()
   } catch (e) {
     if (e instanceof ApiError) inviteError.value = e
@@ -111,6 +113,26 @@ async function onInviteSubmit() {
 }
 
 // ---- one person
+// "Email the invite again": the result line sits next to the button.
+const resendBusy = ref(false)
+const resendMsg = ref('')
+async function onResend() {
+  if (!open.value) return
+  resendBusy.value = true
+  resendMsg.value = ''
+  personError.value = null
+  try {
+    const r = await api<{ invite: InviteResult }>(`/users/${encodeURIComponent(open.value.id)}/invite`, { body: {} })
+    resendMsg.value = r.invite === 'sent'
+      ? t('Sent to {email}.', { email: open.value.email })
+      : r.invite === 'failed' ? t('The email did not go out. The server log says why.') : t('Email is not set up. Set it up in Settings.')
+  } catch (e) {
+    if (e instanceof ApiError) personError.value = e
+    else throw e
+  } finally {
+    resendBusy.value = false
+  }
+}
 const open = ref<Person | null>(null)
 const role = ref<Role>('viewer')
 const roleBusy = ref(false)
@@ -131,6 +153,7 @@ watch(() => open.value?.id, async () => {
   if (!p) return
   role.value = p.role
   roleMsg.value = ''
+  resendMsg.value = ''
   personError.value = null
   grantErrors.value = {}
   grantError.value = null
@@ -246,12 +269,16 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
     </aside>
     </div>
 
-    <GwPanel :open="inviting" :title="added ? t('Added {name}', { name: added.name }) : t('Add a person')" :description="added ? '' : t('They sign in with a code sent to this email, or with single sign-on if it is set up.')" @close="onInviteClose">
+    <GwPanel :open="inviting" :title="added ? t('Added {name}', { name: added.name }) : t('Add a person')" :description="added ? '' : emailDelivery ? t('We email them an invite. They sign in with a code sent to this email, or with single sign-on if it is set up.') : t('They sign in with a code sent to this email, or with single sign-on if it is set up.')" @close="onInviteClose">
       <div v-if="added" class="panel-form">
-        <p>{{ t('Send them this message.') }}</p>
-        <p class="message-box">{{ message }}</p>
-        <div class="form-actions"><GwCopy :text="message" :label="t('Copy message')" /></div>
-        <p v-if="!emailDelivery" class="muted">{{ t('Email is not set up, so their sign-in code is printed in the server log. On Cloudflare: Workers & Pages, then your Worker, then Logs. On Docker: docker compose logs gateway.') }}</p>
+        <p v-if="added.invite === 'sent'" class="invite-sent" role="status">{{ t('Invite emailed to {email}. It tells them where to sign in.', { email: added.email }) }}</p>
+        <p v-else-if="added.invite === 'failed'" class="form-error" role="alert">{{ t('The invite email did not go out. Send them this message yourself. The server log says why.') }}</p>
+        <p v-else>{{ t('Email is not set up, so send them this message yourself.') }}</p>
+        <template v-if="added.invite !== 'sent'">
+          <p class="message-box">{{ message }}</p>
+          <div class="form-actions"><GwCopy :text="message" :label="t('Copy message')" /></div>
+        </template>
+        <p v-if="added.invite === 'off'" class="muted">{{ t('Email is not set up, so their sign-in code is printed in the server log. On Cloudflare: Workers & Pages, then your Worker, then Logs. On Docker: docker compose logs gateway.') }}</p>
         <p v-if="added.grantError" class="form-error" role="alert">{{ t('Their access key limits were not saved. Open them in the list to set them.') }} {{ added.grantError.message }}</p>
         <div class="form-actions"><GwButton variant="primary" @click="onInviteClose">{{ t('Done') }}</GwButton></div>
       </div>
@@ -266,7 +293,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
           <GwSelect :id="id" :model-value="invite.role" :options="ROLE_OPTIONS" @update:model-value="onInviteRole" />
         </GwField>
         <p v-if="inviteError" class="form-error" role="alert">{{ inviteError.message }} <span class="fix">{{ inviteError.fix }}</span></p>
-        <div class="form-actions"><GwButton variant="primary" type="submit" :busy="inviteBusy">{{ t('Add person') }}</GwButton></div>
+        <div class="form-actions"><GwButton variant="primary" type="submit" :busy="inviteBusy">{{ emailDelivery ? t('Add and email invite') : t('Add person') }}</GwButton></div>
       </form>
     </GwPanel>
 
@@ -288,6 +315,10 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
             <p v-if="personError" class="form-error" role="alert">{{ personError.message }} <span class="fix">{{ personError.fix }}</span></p>
             <p class="saved" role="status" aria-live="polite">{{ roleMsg }}</p>
           </form>
+          <div v-if="!isSelf && !open.disabled && emailDelivery" class="form-actions resend">
+            <GwButton variant="outline" :busy="resendBusy" @click="onResend">{{ t('Email the invite again') }}</GwButton>
+            <p class="saved" role="status" aria-live="polite">{{ resendMsg }}</p>
+          </div>
         </section>
 
         <section class="block" aria-labelledby="p-grant">
@@ -322,5 +353,8 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
 <style scoped>
 /* a leading space in the template is trimmed by the compiler, so the gap is a margin */
 .you { margin-left: 4px; }
+.invite-sent { margin: 0; }
+.resend { margin-top: 12px; align-items: center; }
+.resend .saved { margin: 0; }
 .message-box { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); user-select: all; overflow-wrap: anywhere; }
 </style>

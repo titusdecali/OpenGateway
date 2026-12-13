@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { createApp } from '../src/app'
-import { CLI_LOGIN_TTL_MS, MAX_CLI_LOGINS_PER_MINUTE } from '../src/admin/cli-login'
+import { CLI_LOGIN_TTL_MS, MAX_CLI_LOGINS_PER_CLIENT_PER_MINUTE, MAX_CLI_LOGINS_PER_MINUTE } from '../src/admin/cli-login'
 import { MAX_LOCAL_ROWS } from '../src/admin/local-usage'
 import { SESSION_TTL_MS } from '../src/admin/session'
 import { measure } from '../src/spend'
@@ -164,9 +164,17 @@ test('a gws_ value is stored only as a hash, and never in a response body but th
   expect(await (await api.get('/me')).text()).not.toContain(session)
 })
 
-test('at most 20 new login requests a minute, then room again', async () => {
+test('one client at its limit does not block another client, and the ceiling is far above one client', async () => {
+  const { deps } = await setup()
+  for (let i = 0; i < MAX_CLI_LOGINS_PER_CLIENT_PER_MINUTE; i++) expect((await client(deps, { ip: '203.0.113.1' }).post('/cli/login')).status).toBe(200)
+  expect((await client(deps, { ip: '203.0.113.1' }).post('/cli/login')).status).toBe(429)
+  expect((await client(deps, { ip: '203.0.113.2' }).post('/cli/login')).status).toBe(200)
+  expect(MAX_CLI_LOGINS_PER_MINUTE).toBeGreaterThan(MAX_CLI_LOGINS_PER_CLIENT_PER_MINUTE * 10)
+})
+
+test('at most 20 new login requests a minute from one client, then room again', async () => {
   const { deps, advance } = await setup()
-  for (let i = 0; i < MAX_CLI_LOGINS_PER_MINUTE; i++) expect((await client(deps).post('/cli/login')).status).toBe(200)
+  for (let i = 0; i < MAX_CLI_LOGINS_PER_CLIENT_PER_MINUTE; i++) expect((await client(deps).post('/cli/login')).status).toBe(200)
   const res = await client(deps).post('/cli/login')
   expect(res.status).toBe(429)
   expect((await res.json() as any).error.code).toBe('rate_limited')

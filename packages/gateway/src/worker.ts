@@ -2,7 +2,7 @@
 // It must import nothing that only runs on Node: no better-sqlite3, postgres, nodemailer, or `node:` module.
 // So it does not import ./boot (node:fs, SMTP), ./db/open (native and Postgres drivers), or ./server.
 
-import { ensureSetupCodeIfNoneLive, needsSetup } from './admin/signin'
+import { ensureSetupCodeIfNoneLive, needsSetup, renewBurntSetupCode } from './admin/signin'
 import type { Dashboard } from './admin/static'
 import { createApp } from './app'
 import { readConfig } from './config'
@@ -51,6 +51,8 @@ function assetsDashboard(assets: WorkerEnv['ASSETS']): Dashboard {
     },
   }
 }
+
+const logSetupCode = (deps: Deps, code: string) => console.log(`Setup code: ${code} (open ${deps.publicUrl ?? 'your Worker address'}/admin to finish setup)`)
 
 const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
@@ -107,14 +109,14 @@ export function createWorker(options: WorkerOptions = {}) {
     site ??= siteSource({ publicUrl: config.publicUrl, email, emailFrom: config.emailFrom, oidc: config.oidc })
     const deps: Deps = {
       db, masterKey: master.key, fetch: doFetch, now, providers: PROVIDERS, email, publicUrl: config.publicUrl, serverUrl: config.publicUrl, emailFrom: config.emailFrom,
-      site, defer: (p) => ctx.waitUntil(p),
+      site, defer: (p) => ctx.waitUntil(p), setupCodeRenews: true, clientIp: { host: 'workers' },
     }
     // What an admin saved on the Settings page fills in what the Worker's settings leave out.
     Object.assign(deps, await site.get(deps))
     // While no user exists, the first admin is created with a one-time code, printed to the Worker log.
     if (await needsSetup(db)) {
       const code = await ensureSetupCodeIfNoneLive(deps)
-      if (code) console.log(`Setup code: ${code} (open ${deps.publicUrl ?? 'your Worker address'}/admin to finish setup)`)
+      if (code) logSetupCode(deps, code)
     }
     const jobDeps: JobDeps = { db, masterKey: deps.masterKey, fetch: doFetch, now, email: deps.email, publicUrl: deps.publicUrl, emailFrom: deps.emailFrom }
     return { deps, jobDeps, dashboard: assetsDashboard(env.ASSETS), cronSecret: config.cronSecret }
@@ -136,7 +138,12 @@ export function createWorker(options: WorkerOptions = {}) {
     async scheduled(_event: ScheduledEvent, env: WorkerEnv, ctx: WorkerContext): Promise<void> {
       ctx.waitUntil((async () => {
         try {
-          const { jobDeps } = await prepare(env, ctx)
+          const { deps, jobDeps } = await prepare(env, ctx)
+          // A Worker cannot be restarted for a fresh setup code, so a code that ten wrong tries used up is renewed here.
+          if (await needsSetup(deps.db)) {
+            const code = await renewBurntSetupCode(deps)
+            if (code) logSetupCode(deps, code)
+          }
           const results = await runJobs(jobDeps)
           for (const [name, r] of Object.entries(results)) if (r.ok === false) console.error(`gateway: job ${name} failed: ${r.error ?? 'Error'}`)
         } catch (e) {

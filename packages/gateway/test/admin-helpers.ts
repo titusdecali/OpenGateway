@@ -3,7 +3,7 @@ import type { AdminApp } from '../src/admin/app'
 import { createApp } from '../src/app'
 import type { Role } from '../src/db/types'
 import type { Deps } from '../src/pipeline'
-import { withEmail } from './helpers'
+import { settleDeferred, withEmail } from './helpers'
 
 type Sent = { text: string; to: string[]; subject: string; from: string; html: string }[]
 const sentBox = new WeakMap<Deps, Sent>()
@@ -29,7 +29,7 @@ const testRoutes = (deps: Deps) => (a: AdminApp) => {
 }
 
 /** A tiny browser: keeps the session cookie between requests and adds the CSRF header to writes. */
-export function client(deps: Deps, opts: { csrf?: boolean; origin?: string; adminRoutes?: ((app: AdminApp) => void)[] } = {}) {
+export function client(deps: Deps, opts: { csrf?: boolean; origin?: string; ip?: string; adminRoutes?: ((app: AdminApp) => void)[] } = {}) {
   const app = createApp(deps, { adminRoutes: [testRoutes(deps), ...(opts.adminRoutes ?? [])] })
   // A small cookie jar: name -> value. The session cookie and the single sign-on cookie both live here.
   const jar = new Map<string, string>()
@@ -40,7 +40,11 @@ export function client(deps: Deps, opts: { csrf?: boolean; origin?: string; admi
     if (body !== undefined) headers['content-type'] = 'application/json'
     if (method !== 'GET' && opts.csrf !== false) headers['x-gw-csrf'] = '1'
     if (opts.origin) headers.origin = opts.origin
+    // A test with an address plays a Worker unless it set another host: the header read depends on the host.
+    if (opts.ip) { deps.clientIp ??= { host: 'workers' }; headers['cf-connecting-ip'] = opts.ip }
     const res = await app.request(`/admin/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    // The sign-in email is sent after the answer. Wait for it, as a real host does before it stops the copy.
+    await settleDeferred(deps)
     for (const set of res.headers.getSetCookie()) {
       const pair = set.split(';')[0]!
       const at = pair.indexOf('=')

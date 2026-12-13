@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { EMAIL_FROM_FORM, HOST_NAME, OPEN_MICROSOFT_TENANTS, type OidcSettings } from '../config'
 import { EmailError } from '../email/index'
+import { renderEmail } from '../email/layout'
 import { fail } from '../errors'
 import { MIN_RETENTION_DAYS } from '../jobs'
 import type { Deps } from '../pipeline'
@@ -39,6 +40,18 @@ function testEmailAdvice(service: string, e: unknown): { message: string; fix: s
     return { message: 'Cloudflare did not send the email to this address.', fix: 'Cloudflare sends only to addresses verified in your account until the domain is set up for sending and the account is on Workers Paid.' }
   }
   return { message: `${service} did not send the email (${text || 'unknown error'}).`, fix: 'Try again later.' }
+}
+
+/** The test email's facts and subject line, pulled out so a preview script can render it without a database. */
+export function testEmail(to: string, host: string | null) {
+  return {
+    subject: '[AI Gateway] Test email',
+    ...renderEmail({
+      kicker: 'TEST EMAIL', title: 'Email works',
+      blocks: [{ kind: 'paragraph', text: 'Email from your AI Gateway works. Alert emails and sign-in codes will arrive like this one.' }],
+      footer: { host, recipient: to, reason: 'You are receiving this because you asked AI Gateway to send a test email.' },
+    }),
+  }
 }
 
 export function siteRoutes(deps: Deps) {
@@ -126,11 +139,7 @@ export function siteRoutes(deps: Deps) {
       const to = c.get('user').email
       const service = SERVICE_NAME[deps.email.name as SiteEmailService] ?? deps.email.name
       try {
-        await deps.email.send({
-          from: deps.emailFrom, to: [to], subject: '[AI Gateway] Test email',
-          text: 'Email from your AI Gateway works. Alert emails and sign-in codes will arrive like this one.',
-          html: '<p>Email from your AI Gateway works. Alert emails and sign-in codes will arrive like this one.</p>',
-        })
+        await deps.email.send({ from: deps.emailFrom, to: [to], ...testEmail(to, deps.publicUrl ? new URL(deps.publicUrl).host : null) })
       } catch (e) {
         const advice = testEmailAdvice(service, e)
         throw fail('email_failed', advice.message, advice.fix)

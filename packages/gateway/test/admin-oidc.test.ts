@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { checkIdClaims, googleIssuerOk, microsoftClaims, microsoftIssuerOk, oktaIssuerOk } from '../src/admin/oidc'
 import type { OidcClaims, OidcClient } from '../src/admin/oidc-types'
 import { SESSION_TTL_MS } from '../src/admin/session'
+import { MAX_OIDC_STARTS_PER_CLIENT_PER_MINUTE, MAX_OIDC_STARTS_PER_MINUTE } from '../src/admin/signin'
 import { readConfig } from '../src/config'
 import { hashToken } from '../src/tokens'
 import { addUser, client } from './admin-helpers'
@@ -262,12 +263,23 @@ test('a callback with the cookie of another sign-in is refused', async () => {
   expect(fake.calls).toHaveLength(0)
 })
 
-test('at most 20 sign-in starts a minute', async () => {
+test('at most 20 sign-in starts a minute from one client, answered with busy', async () => {
   const { deps, advance } = await setup()
-  for (let i = 0; i < 20; i++) expect((await client(deps).get('/signin/oidc/google')).headers.get('location')).not.toContain('signin_error')
-  expect(target(await client(deps).get('/signin/oidc/google'))).toBe('/admin?signin_error=provider_error')
+  for (let i = 0; i < MAX_OIDC_STARTS_PER_CLIENT_PER_MINUTE; i++) expect((await client(deps).get('/signin/oidc/google')).headers.get('location')).not.toContain('signin_error')
+  expect(target(await client(deps).get('/signin/oidc/google'))).toBe('/admin?signin_error=busy')
   advance(60_001)
   expect((await client(deps).get('/signin/oidc/google')).headers.get('location')).not.toContain('signin_error')
+})
+
+test('one client at its limit does not block another client', async () => {
+  const { deps } = await setup()
+  for (let i = 0; i < MAX_OIDC_STARTS_PER_CLIENT_PER_MINUTE + 1; i++) await client(deps, { ip: '203.0.113.1' }).get('/signin/oidc/google')
+  expect(target(await client(deps, { ip: '203.0.113.1' }).get('/signin/oidc/google'))).toBe('/admin?signin_error=busy')
+  expect((await client(deps, { ip: '203.0.113.2' }).get('/signin/oidc/google')).headers.get('location')).not.toContain('signin_error')
+})
+
+test('the ceiling for all clients together is far above what one client can reach', () => {
+  expect(MAX_OIDC_STARTS_PER_MINUTE).toBeGreaterThan(MAX_OIDC_STARTS_PER_CLIENT_PER_MINUTE * 10)
 })
 
 describe('ID token checks', () => {

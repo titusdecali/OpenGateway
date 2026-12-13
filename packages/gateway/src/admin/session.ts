@@ -46,6 +46,27 @@ export function randomCode(): string {
 export const normalizeCode = (text: string) => text.replace(/[\s-]/g, '').toUpperCase()
 export const normalizeEmail = (text: string) => text.trim().toLowerCase()
 
+// A header or address is read as text and stored in rows. A cap keeps a made-up value from filling a row.
+const MAX_CLIENT_LENGTH = 64
+
+/**
+ * Who is calling, as text, for limits that must not punish everyone for one caller. Only the header the host
+ * can vouch for is read (see ClientIpSource), so a caller cannot pick its own address. Otherwise it is the socket
+ * address the server sees, and 'unknown' when there is none, so all such callers share one limit: the strict side.
+ */
+export function clientAddress(c: Context, source: Deps['clientIp']): string {
+  const socket = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
+  // The first hop of a forwarded list is the visitor. Later hops are proxies.
+  const first = (v: string | undefined) => v?.split(',')[0]?.trim()
+  let found: string | undefined
+  switch (source?.host) {
+    case 'workers': found = first(c.req.header('cf-connecting-ip')); break
+    case 'vercel': found = first(c.req.header('x-real-ip')) || first(c.req.header('x-forwarded-for')); break
+    default: found = source?.trustHeader ? first(c.req.header(source.trustHeader)) : undefined
+  }
+  return (found || socket || 'unknown').slice(0, MAX_CLIENT_LENGTH)
+}
+
 export const isSecure = (deps: Pick<Deps, 'serverUrl'>, c: Context) => (deps.serverUrl ?? c.req.url).startsWith('https://')
 
 /** Stores a new session for the user and returns its value. Only the hash is kept. */

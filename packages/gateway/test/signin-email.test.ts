@@ -36,6 +36,8 @@ test('the sender is read once, so removing the email service mid-send still logs
   deps.email = { name: 'resend', send: () => new Promise<void>((ok) => { finish = ok }) }
   const lines = captureLogs()
   await sendSigninCode(deps, 'bea@example.com')
+  // The whole sign-in runs in the background now, so wait until the send has started.
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
   deps.email = null
   finish()
   await settle()

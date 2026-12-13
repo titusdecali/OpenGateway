@@ -42,6 +42,7 @@ const SIGNIN_ERRORS: Record<string, string> = {
   email_not_verified: 'Your sign-in provider has not confirmed your email address. Confirm it there, then try again.',
   state_invalid: 'The sign-in took too long, or was opened twice. Start again.',
   provider_error: 'The sign-in provider did not finish the sign-in. Try again, or sign in with an email code.',
+  busy: 'Too many sign-in attempts. Try again in a minute.',
 }
 const providerError = computed(() => {
   const v = route.query.signin_error

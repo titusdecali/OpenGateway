@@ -18,11 +18,13 @@ Find it in the server log. With Docker Compose: `docker compose logs gateway | g
 2. Type them. The code works once and for 24 hours. On hosts that start new copies often (Vercel, Workers), a new copy leaves a live code alone, so the code you read from the log stays valid. Case and the dash do not matter.
 3. You are signed in as an admin.
 
-If the code is wrong or has expired, restart the gateway to get a new one. After 10 wrong tries the code is dead until a restart. After the first admin exists, the setup page is closed and the gateway answers `setup_done`.
+If the code is wrong or has expired, get a new one: on Node, restart the gateway; on Workers and Vercel, a new code appears in the server log within the hour. After 10 wrong tries the code is dead until then. After the first admin exists, the setup page is closed and the gateway answers `setup_done`.
 
 ## Add people
 
-Admins add users on the Users page, or with the admin API. See "Users and roles" in [configuration.md](configuration.md). Each user has an email address, a name, and a role: `viewer`, `engineer`, or `admin`. Email addresses are not case-sensitive.
+Admins add users under Access, then People, or with the admin API. See "Users and roles" in [configuration.md](configuration.md). Each user has an email address, a name, and a role: `viewer`, `engineer`, or `admin`. Email addresses are not case-sensitive.
+
+With an email sender set up, adding a person emails them an invite: who added them, the dashboard address, and how to sign in. The answer to `POST /admin/api/users` holds `invite`: `sent`, `failed` (the reason is in the server log), or `off` (no sender). When it did not go out, the dashboard shows a message to copy and send yourself. To send it again, open the person and choose **Email the invite again** (`POST /admin/api/users/<id>/invite`).
 
 ## Email code
 
@@ -101,4 +103,5 @@ Expected from the last call: `{"user":{"id":"...","email":"you@example.com","nam
 | `403 csrf` | A cookie-session write without `x-gw-csrf: 1`, or from another origin. |
 | The code "is not right, or has expired" | A typo, a code already used, 10 minutes passed, or 5 wrong tries on that address. Ask for a new code. |
 | No email arrives | No sender is set up, so the code is in the server log. Or the address is not a user. |
+| `signin_error=busy` | Too many single sign-on starts from one address in the last minute. Wait a minute and try again. |
 | `signin_error=not_invited` | The person is not a user yet. Add them first. |

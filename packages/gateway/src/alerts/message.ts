@@ -1,4 +1,7 @@
+import { escapeHtml, renderEmail, type EmailBlock, type FactRow } from '../email/layout'
 import type { Metric, ScopeType, TimeWindow } from '../spend'
+
+export { escapeHtml }
 
 export interface AlertFacts {
   kind: 'breach' | 'recovery'
@@ -34,11 +37,6 @@ export function money(n: number): string {
 }
 const amount = (metric: Metric, n: number) => (metric === 'spend' ? money(n) : `${Math.round(n)} ${Math.round(n) === 1 ? 'call' : 'calls'}`)
 
-/** Replaces every character that has a meaning in HTML text or in a quoted attribute. */
-export function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-}
-
 export const scopeText = (type: ScopeType, value: string | null) => (type === 'all' || value === null ? 'all usage' : `${type} ${value}`)
 
 /**
@@ -73,7 +71,14 @@ function utc(ms: number): string {
   return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
 }
 
-export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: string; text: string; html: string } {
+/** A short line for the footer: the one address, or the first plus a count, when a rule lists several. */
+function recipientLabel(to: string[]): string {
+  if (to.length === 0) return 'the recipients of this alert rule'
+  if (to.length === 1) return to[0]!
+  return `${to[0]} and ${to.length - 1} more`
+}
+
+export function alertEmail(a: AlertFacts, publicUrl: string | null, to: string[] = []): { subject: string; text: string; html: string } {
   const scope = forReading(scopeText(a.scopeType, a.scopeValue))
   const subject = a.kind === 'breach'
     ? `[AI Gateway] ${a.ruleName}: ${scope} passed ${amount(a.metric, a.threshold)} per ${a.window}`
@@ -84,7 +89,7 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: 
     : `Rule "${a.ruleName}"${a.kind === 'breach' ? '' : ' has cleared'}: ${what} for ${scope} is ${amount(a.metric, a.value)} this ${a.window}. The limit is ${amount(a.metric, a.threshold)}.`
   const callsText = (n: number) => `${n} ${n === 1 ? 'call' : 'calls'}`
   // A calls rule shows no money, so its text has no '$'.
-  const row = (r: { key: string; spend: number; calls: number }) => (a.metric === 'spend' ? `${r.key}: ${money(r.spend)}, ${callsText(r.calls)}` : `${r.key}: ${callsText(r.calls)}`)
+  const rowValue = (r: { spend: number; calls: number }) => (a.metric === 'spend' ? `${money(r.spend)}, ${callsText(r.calls)}` : callsText(r.calls))
   const sections = [
     { title: 'Top apps', rows: a.topNamespaces },
     { title: 'Top callers', rows: a.topActors },
@@ -103,24 +108,26 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: 
     changeLink = { text: `Change this ${a.ruleKind === 'cap' ? 'spending limit' : 'alert'}`, url: `${base}/admin/alerts?rule=${encodeURIComponent(a.ruleId)}` }
   }
 
-  const text = [
-    headline,
-    ...(blockedNote ? [blockedNote] : []),
-    windowText,
-    ...sections.flatMap((s) => ['', `${s.title}:`, ...(s.rows.length ? s.rows.map((r) => `- ${row(r)}`) : ['- none'])]),
-    ...(url ? ['', `Open in the dashboard: ${url}`] : []),
-    ...(changeLink ? ['', `${changeLink.text}: ${changeLink.url}`] : []),
-  ].join('\n')
+  const blocks: EmailBlock[] = [{ kind: 'paragraph', text: headline }]
+  if (blockedNote) blocks.push({ kind: 'warning', text: blockedNote })
+  blocks.push({ kind: 'paragraph', text: windowText })
+  blocks.push({ kind: 'facts', rows: [
+    { label: a.metric === 'spend' ? 'Spend' : 'Calls', value: amount(a.metric, a.value) },
+    { label: 'Limit', value: amount(a.metric, a.threshold) },
+  ] })
+  for (const s of sections) blocks.push({ kind: 'rows', title: s.title, rows: s.rows.map((r) => ({ label: r.key, value: rowValue(r) })) })
+  if (url) blocks.push({ kind: 'button', label: 'Open in the dashboard', href: url })
+  if (changeLink) blocks.push({ kind: 'link', label: changeLink.text, href: changeLink.url })
 
-  const html = [
-    `<p>${escapeHtml(headline)}</p>`,
-    ...(blockedNote ? [`<p>${escapeHtml(blockedNote)}</p>`] : []),
-    `<p>${escapeHtml(windowText)}</p>`,
-    ...sections.map((s) => `<h3>${s.title}</h3><ul>${s.rows.length ? s.rows.map((r) => `<li>${escapeHtml(row(r))}</li>`).join('') : '<li>none</li>'}</ul>`),
-    ...(url ? [`<p><a href="${escapeHtml(url)}">Open in the dashboard</a></p>`] : []),
-    ...(changeLink ? [`<p><a href="${escapeHtml(changeLink.url)}">${escapeHtml(changeLink.text)}</a></p>`] : []),
-  ].join('\n')
-
+  const { html, text } = renderEmail({
+    kicker: a.kind === 'breach' ? 'ALERT' : 'CLEARED',
+    title: a.kind === 'breach' ? `${a.ruleName} passed its limit` : `${a.ruleName} cleared`,
+    blocks,
+    footer: {
+      host: publicUrl ? new URL(publicUrl).host : null, recipient: recipientLabel(to),
+      reason: 'You are receiving this because you are a listed recipient for this AI Gateway alert rule.',
+    },
+  })
   return { subject, text, html }
 }
 
@@ -138,7 +145,7 @@ export interface SummaryFacts {
 }
 
 /** One email for the scope values of a '*' rule that were over the per-run email limit. */
-export function summaryEmail(f: SummaryFacts): { subject: string; text: string; html: string } {
+export function summaryEmail(f: SummaryFacts, publicUrl: string | null = null, to: string[] = []): { subject: string; text: string; html: string } {
   const n = f.items.length
   const subject = f.kind === 'breach'
     ? `[AI Gateway] ${f.ruleName}: ${n} more passed the limit`
@@ -146,13 +153,23 @@ export function summaryEmail(f: SummaryFacts): { subject: string; text: string; 
   const headline = f.kind === 'breach'
     ? `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'app or caller' : 'apps or callers'} passed the limit of ${amount(f.metric, f.threshold)} per ${f.window}. They are listed here instead of one email each.`
     : `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'app or caller' : 'apps or callers'} cleared. They are listed here instead of one email each.`
-  const lines = f.items.slice(0, SUMMARY_MAX_LINES).map((i) => `${forReading(i.scope)}: ${amount(f.metric, i.value)}`)
+  const items = f.items.slice(0, SUMMARY_MAX_LINES).map((i) => ({ label: forReading(i.scope), value: amount(f.metric, i.value) }))
   const more = n > SUMMARY_MAX_LINES ? `and ${n - SUMMARY_MAX_LINES} more` : null
-  const text = [headline, '', ...lines.map((l) => `- ${l}`), ...(more ? [more] : [])].join('\n')
-  const html = [
-    `<p>${escapeHtml(headline)}</p>`,
-    `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`,
-    ...(more ? [`<p>${escapeHtml(more)}</p>`] : []),
-  ].join('\n')
+
+  const blocks: EmailBlock[] = [
+    { kind: 'paragraph', text: headline },
+    { kind: 'rows', title: 'Values', rows: items },
+  ]
+  if (more) blocks.push({ kind: 'note', text: more })
+
+  const { html, text } = renderEmail({
+    kicker: f.kind === 'breach' ? 'ALERT' : 'CLEARED',
+    title: f.kind === 'breach' ? `${n} more passed the limit` : `${n} more cleared`,
+    blocks,
+    footer: {
+      host: publicUrl ? new URL(publicUrl).host : null, recipient: recipientLabel(to),
+      reason: 'You are receiving this because you are a listed recipient for this AI Gateway alert rule.',
+    },
+  })
   return { subject, text, html }
 }

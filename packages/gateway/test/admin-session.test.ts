@@ -1,11 +1,14 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { SESSION_TTL_MS } from '../src/admin/session'
-import { ensureSetupCode, ensureSetupCodeIfNoneLive, MAX_CODES_PER_HOUR, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
+import { ensureSetupCode, ensureSetupCodeIfNoneLive, forgetUnknownEmails, MAX_CODES_PER_HOUR, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
 import { runJobs } from '../src/jobs'
+import { hashPassword } from '../src/admin/password'
 import { addUser, client, codeIn, mailbox, signedIn } from './admin-helpers'
 import { makeDeps, seed } from './helpers'
 
 afterEach(() => { vi.restoreAllMocks() })
+// The unknown-account log line is written once per address, so each test starts with none logged.
+beforeEach(() => { forgetUnknownEmails() })
 
 const PW = 'correct horse battery'
 
@@ -296,7 +299,10 @@ test('wrong codes for an unknown email add no rows', async () => {
 })
 
 test('the sign-in answer does not wait for the email to be sent', async () => {
-  const { deps, settle } = await setup()
+  const { deps } = await setup()
+  // The test client waits for deferred work. This test needs the answer first, so it keeps the work itself.
+  const kept: Promise<unknown>[] = []
+  deps.defer = (p) => { kept.push(p) }
   let release!: () => void
   const gate = new Promise<void>((r) => { release = r })
   let sent = 0
@@ -305,7 +311,7 @@ test('the sign-in answer does not wait for the email to be sent', async () => {
   expect(res.status).toBe(200)
   expect(sent).toBe(0)
   release()
-  await settle()
+  await Promise.all(kept)
   expect(sent).toBe(1)
 })
 
@@ -363,4 +369,113 @@ test('with no email set up, the log says why no code came, and the caller gets t
   expect(logs.filter((l) => l.startsWith('AI Gateway sign-in code for ada@example.com'))).toHaveLength(MAX_CODES_PER_HOUR)
   expect(await (await client(deps).post('/signin/email', { email: 'ada@example.com' })).json()).toEqual({ ok: true })
   expect(logs.at(-1)).toContain(`because ${MAX_CODES_PER_HOUR} codes were already sent in the last hour`)
+})
+
+const withPassword = async (deps: Awaited<ReturnType<typeof setup>>['deps'], email = 'ada@example.com') =>
+  deps.db.updateTable('users').set({ password_hash: await hashPassword(PW) }).where('email', '=', email).execute()
+const A = '203.0.113.10'
+const B = '203.0.113.20'
+
+test('5 wrong passwords from client A do not stop the right password from client B', async () => {
+  const { deps } = await setup()
+  await withPassword(deps)
+  for (let i = 0; i < 5; i++) expect((await client(deps, { ip: A }).post('/signin/password', { email: 'ada@example.com', password: 'nope nope nope' })).status).toBe(403)
+  expect((await client(deps, { ip: A }).post('/signin/password', { email: 'ada@example.com', password: PW })).status).toBe(403)
+  expect((await client(deps, { ip: B }).post('/signin/password', { email: 'ada@example.com', password: PW })).status).toBe(200)
+})
+
+test('5 wrong passwords, then a fresh emailed code for the same email still signs in', async () => {
+  const { deps, mail } = await setup()
+  await withPassword(deps)
+  for (let i = 0; i < 5; i++) await client(deps, { ip: A }).post('/signin/password', { email: 'ada@example.com', password: 'nope nope nope' })
+  await client(deps, { ip: A }).post('/signin/email', { email: 'ada@example.com' })
+  expect((await client(deps, { ip: A }).post('/signin/code', { email: 'ada@example.com', code: codeIn(mail.sent[0]!.text) })).status).toBe(200)
+})
+
+test('wrong codes from one client do not lock the code sign-in of another client', async () => {
+  const { deps, mail } = await setup()
+  await client(deps).post('/signin/email', { email: 'ada@example.com' })
+  for (let i = 0; i < 5; i++) await client(deps, { ip: A }).post('/signin/code', { email: 'ada@example.com', code: 'BBBB-BBBB' })
+  expect((await client(deps, { ip: A }).post('/signin/code', { email: 'ada@example.com', code: codeIn(mail.sent[0]!.text) })).status).toBe(403)
+  expect((await client(deps, { ip: B }).post('/signin/code', { email: 'ada@example.com', code: codeIn(mail.sent[0]!.text) })).status).toBe(200)
+})
+
+test('an account with no password records no wrong password try', async () => {
+  const { deps } = await setup()
+  for (let i = 0; i < 3; i++) expect((await client(deps).post('/signin/password', { email: 'ada@example.com', password: 'nope nope nope' })).status).toBe(403)
+  expect(await deps.db.selectFrom('login_codes').selectAll().where('purpose', '=', 'wrong_try').execute()).toEqual([])
+})
+
+test('the sign-in code request does no database work before it answers', async () => {
+  const { deps } = await setup()
+  const kept: Promise<unknown>[] = []
+  deps.defer = (p) => { kept.push(p) }
+  // Every query waits for the gate, so an answer that came first did not wait for the database.
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  const plain = deps.db
+  deps.db = plain.withPlugin({ transformQuery: (a) => a.node, transformResult: async (a) => { await gate; return a.result } })
+  for (const email of ['ada@example.com', 'nobody@example.com']) expect((await client(deps).post('/signin/email', { email })).status).toBe(200)
+  expect(await plain.selectFrom('login_codes').selectAll().execute()).toEqual([])
+  open()
+  await Promise.all(kept)
+  expect(await plain.selectFrom('login_codes').selectAll().execute()).toHaveLength(1)
+})
+
+test('an email with a control character is refused', async () => {
+  const { deps } = await setup()
+  const res = await client(deps).post('/signin/email', { email: 'a\u001b[2J@x.io' })
+  expect(res.status).toBe(400)
+  expect((await res.json() as any).error.code).toBe('invalid_input')
+})
+
+test('20 requests for one unknown address write at most one log line, and the map stays bounded', async () => {
+  const { deps, advance } = await setup()
+  const logs: string[] = []
+  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
+  for (let i = 0; i < 20; i++) await client(deps).post('/signin/email', { email: 'ghost@example.com' })
+  expect(logs.filter((l) => l.includes('ghost@example.com'))).toHaveLength(1)
+  advance(60 * 60 * 1000 + 1)
+  await client(deps).post('/signin/email', { email: 'ghost@example.com' })
+  expect(logs.filter((l) => l.includes('ghost@example.com'))).toHaveLength(2)
+  // More than the cap of different addresses: the oldest is forgotten, so it logs again.
+  for (let i = 0; i < 1000; i++) await client(deps).post('/signin/email', { email: `x${i}@example.com` })
+  await client(deps).post('/signin/email', { email: 'ghost@example.com' })
+  expect(logs.filter((l) => l.includes('ghost@example.com'))).toHaveLength(3)
+})
+
+const wrongPw = (c: ReturnType<typeof client>) => c.post('/signin/password', { email: 'ada@example.com', password: 'nope nope nope' })
+
+test('on Node a spoofed cf-connecting-ip is ignored, so fake addresses do not dodge or share a lockout', async () => {
+  const { deps } = await setup()
+  await withPassword(deps)
+  deps.clientIp = { host: 'node' }
+  // client() sends cf-connecting-ip for opts.ip but must not change the host that was set.
+  for (let i = 0; i < 5; i++) await wrongPw(client(deps, { ip: `198.51.100.${i}` }))
+  // Every request counted as the same caller, whatever address it claimed.
+  expect((await client(deps, { ip: '198.51.100.99' }).post('/signin/password', { email: 'ada@example.com', password: PW })).status).toBe(403)
+})
+
+test('on Node with GW_CLIENT_IP_HEADER set, that header separates callers', async () => {
+  const { deps } = await setup()
+  await withPassword(deps)
+  deps.clientIp = { host: 'node', trustHeader: 'cf-connecting-ip' }
+  for (let i = 0; i < 5; i++) await wrongPw(client(deps, { ip: A }))
+  expect((await client(deps, { ip: B }).post('/signin/password', { email: 'ada@example.com', password: PW })).status).toBe(200)
+})
+
+test('on Vercel two different x-forwarded-for values count separately, and x-real-ip wins', async () => {
+  const { deps } = await setup()
+  await withPassword(deps)
+  deps.clientIp = { host: 'vercel' }
+  const app = (await import('../src/app')).createApp(deps)
+  const post = (headers: Record<string, string>, password: string) => app.request('/admin/api/signin/password', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1', ...headers }, body: JSON.stringify({ email: 'ada@example.com', password }),
+  })
+  for (let i = 0; i < 5; i++) await post({ 'x-forwarded-for': '203.0.113.1, 10.0.0.1' }, 'nope nope nope')
+  expect((await post({ 'x-forwarded-for': '203.0.113.1, 10.0.0.2' }, PW)).status).toBe(403)
+  expect((await post({ 'x-forwarded-for': '203.0.113.2' }, PW)).status).toBe(200)
+  // x-real-ip is read first.
+  for (let i = 0; i < 5; i++) await post({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': '1.1.1.1' }, 'nope nope nope')
+  expect((await post({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': '2.2.2.2' }, PW)).status).toBe(403)
 })

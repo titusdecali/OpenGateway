@@ -54,6 +54,11 @@ export async function makeTestDb(opts: { migrate?: boolean } = {}): Promise<Db> 
   return db
 }
 
+const pendingOf = new WeakMap<Deps, Promise<unknown>[]>()
+
+/** Waits for the work a request deferred (the sign-in email, for one). A real host does this after the response. */
+export const settleDeferred = (deps: Deps) => Promise.allSettled(pendingOf.get(deps) ?? [])
+
 export async function makeDeps(fetchImpl?: typeof fetch) {
   let t = 1_700_000_000_000
   const pending: Promise<unknown>[] = []
@@ -68,6 +73,7 @@ export async function makeDeps(fetchImpl?: typeof fetch) {
     publicUrl: null,
     emailFrom: null,
   }
+  pendingOf.set(deps, pending)
   return { deps, advance: (ms: number) => { t += ms }, settle: () => Promise.all(pending) }
 }
 
