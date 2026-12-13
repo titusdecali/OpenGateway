@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { SESSION_TTL_MS } from '../src/admin/session'
-import { ensureSetupCode, ensureSetupCodeIfNoneLive, forgetUnknownEmails, MAX_CODES_PER_HOUR, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
+import { ensureSetupCode, ensureSetupCodeIfNoneLive, forgetUnknownEmails, logUnknownOnce, MAX_CODES_PER_HOUR, MAX_UNKNOWN_LOGGED, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
 import { runJobs } from '../src/jobs'
 import { hashPassword } from '../src/admin/password'
 import { addUser, client, codeIn, mailbox, signedIn } from './admin-helpers'
@@ -438,8 +438,10 @@ test('20 requests for one unknown address write at most one log line, and the ma
   advance(60 * 60 * 1000 + 1)
   await client(deps).post('/signin/email', { email: 'ghost@example.com' })
   expect(logs.filter((l) => l.includes('ghost@example.com'))).toHaveLength(2)
-  // More than the cap of different addresses: the oldest is forgotten, so it logs again.
-  for (let i = 0; i < 1000; i++) await client(deps).post('/signin/email', { email: `x${i}@example.com` })
+  // More than the cap of different addresses: the oldest is forgotten, so it logs again. Called
+  // directly: a thousand requests through the app is too slow for CI.
+  const now = deps.now()
+  for (let i = 0; i < MAX_UNKNOWN_LOGGED; i++) logUnknownOnce(`x${i}@example.com`, now)
   await client(deps).post('/signin/email', { email: 'ghost@example.com' })
   expect(logs.filter((l) => l.includes('ghost@example.com'))).toHaveLength(3)
 })

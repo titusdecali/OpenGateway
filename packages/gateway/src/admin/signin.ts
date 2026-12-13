@@ -53,7 +53,7 @@ const SETUP_RENEW_MS = HOUR_MS
 // The unknown-account log line is written once per address in this time. A flood of requests then writes one line.
 const UNKNOWN_LOG_MS = HOUR_MS
 // Most addresses the unknown-account log remembers. The oldest is dropped first, so memory stays small.
-const MAX_UNKNOWN_LOGGED = 1000
+export const MAX_UNKNOWN_LOGGED = 1000
 // The setup code makes the first admin, so guessing must be hopeless. Ten tries is plenty for typing mistakes.
 export const MAX_WRONG_SETUP_TRIES = 10
 /** Wrong setup tries are stored under this value in the email column. No real address looks like it. */
@@ -151,7 +151,8 @@ const unknownLogged = new Map<string, number>()
 /** Forgets which unknown addresses were logged. For tests. */
 export const forgetUnknownEmails = () => unknownLogged.clear()
 
-function logUnknownOnce(email: string, now: number): void {
+/** Exported for the test of the cap; the sign-in path is the only real caller. */
+export function logUnknownOnce(email: string, now: number): void {
   const last = unknownLogged.get(email)
   if (last !== undefined && now - last < UNKNOWN_LOG_MS) return
   unknownLogged.delete(email)
