@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import { useFloating } from '../floating'
 import { t } from '../i18n'
 import { choice, setTheme, type ThemeChoice } from '../theme'
 
@@ -13,6 +14,12 @@ const OPTIONS: { value: ThemeChoice; label: string }[] = [
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
+const button = ref<HTMLElement | null>(null)
+const menu = ref<HTMLElement | null>(null)
+// The menu floats in the top layer and stays inside the window wherever the button sits (floating.ts).
+const floating = useFloating(button, menu, { align: 'end' })
+/** The menu's fade-out, --t-press in app.css: it leaves the top layer once this has played. */
+const EXIT_MS = 120
 
 function onToggle() {
   open.value = !open.value
@@ -35,16 +42,21 @@ function onOutside(e: PointerEvent) {
   if (root.value && !root.value.contains(e.target as Node)) open.value = false
 }
 watch(open, (v) => {
-  if (v) document.addEventListener('pointerdown', onOutside)
-  else document.removeEventListener('pointerdown', onOutside)
-})
+  if (v) {
+    floating.show()
+    document.addEventListener('pointerdown', onOutside)
+  } else {
+    floating.hide(EXIT_MS)
+    document.removeEventListener('pointerdown', onOutside)
+  }
+}, { flush: 'sync' })
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
 </script>
 
 <template>
   <span ref="root" class="theme-menu" @keydown="onKey">
     <button
-      type="button" class="btn ghost theme-toggle" :aria-label="t('Theme')" :title="t('Theme')"
+      ref="button" type="button" class="btn ghost theme-toggle" :aria-label="t('Theme')" :title="t('Theme')"
       aria-haspopup="menu" :aria-expanded="open" @click="onToggle"
     >
       <svg v-if="choice === 'light'" viewBox="0 0 16 16" aria-hidden="true">
@@ -59,7 +71,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
         <path d="M6 13.5h4M8 11v2.5" />
       </svg>
     </button>
-    <span class="menu" :class="{ open }" role="menu" :aria-label="t('Theme')">
+    <span ref="menu" class="menu" :class="{ open }" popover="manual" role="menu" :aria-label="t('Theme')">
       <button
         v-for="o in OPTIONS" :key="o.value" type="button" role="menuitemradio" class="item"
         :aria-checked="choice === o.value" @click="onPick(o.value)"
@@ -77,7 +89,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
 .theme-toggle:hover, .theme-toggle[aria-expanded="true"] { color: var(--text); }
 .theme-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .menu {
-  position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 140px; padding: 4px;
+  /* a popover in the top layer, placed by floating.ts; inset/margin undo the browser's centring */
+  position: fixed; inset: auto; margin: 0; color: var(--text); display: grid; min-width: 140px; padding: 4px;
   border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); box-shadow: var(--shadow-float);
   /* kept mounted (no v-if) so this retargets as a plain CSS transition instead of a remounting
      keyframe. Exit is quicker than enter (reuses --t-press); visibility flips at the end of the
@@ -94,6 +107,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
   visibility: visible;
   transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out), visibility 0s;
 }
+.menu[data-side="top"] { transform-origin: bottom right; }
+/* display: grid above beats the browser's own "hide a closed popover" rule, so restate it */
+@supports selector(:popover-open) { .menu:not(:popover-open) { display: none; } }
+/* the menu enters the top layer and gets .open in the same frame, so the fade-in needs a start */
+@starting-style { .menu.open { transform: scale(0.97); opacity: 0; } }
 .item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 8px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .item:hover, .item:focus-visible { background: var(--raised); }
 .tick { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }

@@ -20,9 +20,9 @@ import GwThemeToggle from './GwThemeToggle.vue'
 //
 // Two layouts:
 // - default: a 240px sidebar with the nav grouped under "Watch" / "Set up" (router.ts meta.nav),
-//   the gate mark and host at its head, the language and theme toggles, Ask and the signed-in
-//   person at its foot — in the flow, never floating over a page's own action row (it used to be an
-//   absolute-positioned corner overlay; it covered "Generate report" and the like). Under 861px the
+//   the gate mark and host at its head, Ask and the signed-in person at its foot. The language and
+//   theme toggles sit top right of the main column in a band of their own, in the flow, never
+//   floating over a page's own action row (an absolute corner overlay once covered "Generate report"). Under 861px the
 //   sidebar folds into a 48px top bar with the page's name and a menu button that opens the nav as
 //   a full-height sheet; the top bar carries its own EN/KO + theme + Ask, so the sheet drops those.
 // - plain: no sidebar, no status strip. A centred column for sign-in and the setup wizard, where
@@ -171,13 +171,6 @@ const CLOSE_ICON = 'M4 4l8 8M12 4l-8 8'
             </span>
             <kbd aria-hidden="true">/</kbd>
           </button>
-          <!-- the frame's own EN/KO + theme row: in the flow here, never floating over a page's own
-               action buttons (it used to sit as an absolute overlay in the top corner — a Playwright
-               click on "Generate report" landed on it instead). Phone keeps its own top-bar copy. -->
-          <div class="sidebar-tools">
-            <GwLangToggle />
-            <GwThemeToggle />
-          </div>
           <div v-if="user" class="sidebar-user">
             <div class="who-text">
               <span class="who">{{ user.name }}</span>
@@ -189,6 +182,12 @@ const CLOSE_ICON = 'M4 4l8 8M12 4l-8 8'
       </aside>
 
       <div class="main-col">
+        <!-- EN/KO + theme, top right, as on a phone. A band of its own in the flow, never an overlay:
+             an absolute corner overlay once covered pages' own buttons ("Generate report"). -->
+        <div class="main-top">
+          <GwLangToggle />
+          <GwThemeToggle />
+        </div>
         <div class="page-body"><slot /></div>
         <div class="status-strip">
           <span class="dot" aria-hidden="true" />
@@ -289,9 +288,6 @@ nav { display: flex; flex-direction: column; }
 .ask-label { display: flex; align-items: center; gap: 10px; }
 .ask-label svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .sidebar-ask kbd { font-family: var(--font-mono); font-size: 11px; color: var(--faint); border: 1px solid var(--border-strong); border-radius: 3px; padding: 1px 5px; }
-/* EN/KO + theme, in the flow: a plain row in the footer, never floating over a page's own controls */
-.sidebar-tools { display: flex; align-items: center; gap: 4px; padding: 8px 8px 0; }
-.sidebar-tools :deep(.lang-toggle) { padding-left: 0; }
 .sidebar-user { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 8px 0; border-top: 1px solid var(--border); margin-top: 8px; }
 .who-text { display: grid; min-width: 0; line-height: 18px; }
 .who-text .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
@@ -305,7 +301,12 @@ nav { display: flex; flex-direction: column; }
    no bottom — the status strip's own margin-top makes the gap above it. flex:1 on the page body (not
    on the strip) is what pins the strip to the frame's true foot on a short page (fix 3). */
 .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.page-body { flex: 1; min-width: 0; padding: var(--page-pad, 28px) var(--page-pad, 28px) 0; }
+.main-top {
+  display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+  height: 44px; padding: 0 calc(var(--page-pad, 28px) - 8px); border-bottom: 1px solid var(--border);
+}
+/* the band above already gives the page air at the top */
+.page-body { flex: 1; min-width: 0; padding: 20px var(--page-pad, 28px) 0; }
 
 /* ---------- status strip ---------- */
 .status-strip {
@@ -350,8 +351,9 @@ nav { display: flex; flex-direction: column; }
   .sheet-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
   .nav-row { height: 44px; }
   .sidebar-ask { display: none; }
-  /* the phone top bar already carries EN/KO + theme; no need for a second copy in the menu sheet */
-  .sidebar-tools { display: none; }
+  /* the phone top bar already carries EN/KO + theme */
+  .main-top { display: none; }
+  .page-body { padding-top: var(--page-pad, 28px); }
   .sidebar-user { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
 
   .topbar { width: calc(100% - 32px); }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { useFloating } from '../floating'
 import { t } from '../i18n'
 
 // The dropdown for every choice in the dashboard. No native <select> anywhere.
@@ -36,6 +37,11 @@ const open = ref(false)
 const active = ref(-1)
 const root = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
+const trigger = ref<HTMLElement | null>(null)
+// The list floats in the top layer, so a panel, table or the frame never clips it (floating.ts).
+const floating = useFloating(trigger, list, { align: 'start', matchWidth: true, maxHeight: 280 })
+/** The list's fade-out, --t-press in app.css: it leaves the top layer once this has played. */
+const EXIT_MS = 120
 
 const selectedIndex = computed(() => props.options.findIndex((o) => o.value === props.modelValue))
 const selected = computed(() => props.options[selectedIndex.value] ?? null)
@@ -55,6 +61,7 @@ function scrollActive() {
 
 function show() {
   if (props.disabled || open.value) return
+  floating.show()
   open.value = true
   active.value = selectedIndex.value >= 0 ? selectedIndex.value : enabledFrom(0, 1)
   document.addEventListener('pointerdown', onOutside, true)
@@ -62,6 +69,7 @@ function show() {
 }
 
 function hide() {
+  if (open.value) floating.hide(EXIT_MS)
   open.value = false
   document.removeEventListener('pointerdown', onOutside, true)
 }
@@ -139,6 +147,7 @@ onBeforeUnmount(hide)
     <button
       v-bind="$attrs"
       :id="buttonId"
+      ref="trigger"
       type="button"
       class="trigger"
       :class="variant === 'pill' ? 'select-pill' : 'input'"
@@ -154,7 +163,7 @@ onBeforeUnmount(hide)
       <span class="value" :class="{ placeholder: !selected }">{{ selected ? selected.label : t(placeholder) }}</span>
       <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
     </button>
-    <ul :id="listId" ref="list" class="list" :class="{ open }" role="listbox" :aria-labelledby="buttonId" tabindex="-1">
+    <ul :id="listId" ref="list" class="list" :class="{ open }" popover="manual" role="listbox" :aria-labelledby="buttonId" tabindex="-1">
       <li
         v-for="(o, i) in options"
         :id="optionId(i)"
@@ -186,8 +195,9 @@ onBeforeUnmount(hide)
 .trigger.select-pill .chevron { width: 12px; height: 12px; stroke: var(--faint); }
 .open .chevron { transform: rotate(180deg); }
 .list {
-  position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none;
-  max-height: 280px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-float);
+  /* a popover in the top layer, placed by floating.ts; inset/margin undo the browser's centring */
+  position: fixed; inset: auto; margin: 0; padding: 4px; list-style: none; color: var(--text);
+  max-width: calc(100vw - 16px); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-float);
   /* kept mounted (no v-show/v-if) so this retargets as a plain CSS transition instead of a
      remounting keyframe: a second open mid-close just continues from the current scale/opacity.
      Exit is quicker than enter (reuses --t-press); visibility flips at the end of the exit only,
@@ -204,6 +214,10 @@ onBeforeUnmount(hide)
   visibility: visible;
   transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out), visibility 0s;
 }
+/* it opens upward when there is no room below, so it grows from the trigger's side */
+.list[data-side="top"] { transform-origin: bottom; }
+/* the list enters the top layer and gets .open in the same frame, so the fade-in needs a start */
+@starting-style { .list.open { transform: scale(0.97); opacity: 0; } }
 li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 8px; border-radius: var(--radius-control); cursor: pointer; }
 li.active { background: var(--raised); }
 li[aria-disabled="true"] { color: var(--faint); cursor: not-allowed; }
