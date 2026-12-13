@@ -45,21 +45,34 @@ export const scopeText = (type: ScopeType, value: string | null) => (type === 'a
  * since the dashboard parses it back into a type and a value.
  */
 const SCOPE_WORD: Record<string, string> = { namespace: 'app', actor: 'caller' }
-function forReading(scope: string): string {
+export function forReading(scope: string): string {
   const i = scope.indexOf(' ')
   if (i <= 0) return scope
   const word = scope.slice(0, i)
   return `${SCOPE_WORD[word] ?? word} ${scope.slice(i + 1)}`
 }
 
-function link(a: AlertFacts, publicUrl: string | null): string | null {
+/** The Logs link for one scope and window. No scope filter when `scopeValue` is null (every scope, a digest). */
+function logsLink(publicUrl: string | null, p: { scopeType: ScopeType; scopeValue: string | null; windowStart: number; now: number; kind: 'breach' | 'recovery' }): string | null {
   if (!publicUrl) return null
   let base = publicUrl
   while (base.endsWith('/')) base = base.slice(0, -1)
-  const scope = a.scopeType === 'all' || a.scopeValue === null ? '' : `&${a.scopeType}=${encodeURIComponent(a.scopeValue)}`
+  const scope = p.scopeType === 'all' || p.scopeValue === null ? '' : `&${p.scopeType}=${encodeURIComponent(p.scopeValue)}`
   // A breach link has no end, so it also lists the calls that were blocked after the check.
-  const to = a.kind === 'recovery' ? `&to=${a.now}` : ''
-  return `${base}/admin/logs?from=${a.windowStart}${to}${scope}`
+  const to = p.kind === 'recovery' ? `&to=${p.now}` : ''
+  return `${base}/admin/logs?from=${p.windowStart}${to}${scope}`
+}
+
+function link(a: AlertFacts, publicUrl: string | null): string | null {
+  return logsLink(publicUrl, { scopeType: a.scopeType, scopeValue: a.scopeValue, windowStart: a.windowStart, now: a.now, kind: a.kind })
+}
+
+/** The "Change this alert" / "Change this spending limit" link every alert-type email ends on. */
+function changeLink(publicUrl: string | null, ruleId: string | undefined, ruleKind: 'alert' | 'cap' | undefined): { text: string; url: string } | null {
+  if (!publicUrl || !ruleId) return null
+  let base = publicUrl
+  while (base.endsWith('/')) base = base.slice(0, -1)
+  return { text: `Change this ${ruleKind === 'cap' ? 'spending limit' : 'alert'}`, url: `${base}/admin/alerts?rule=${encodeURIComponent(ruleId)}` }
 }
 
 function capNote(scope: string, window: TimeWindow): string {
@@ -67,8 +80,12 @@ function capNote(scope: string, window: TimeWindow): string {
   return `New calls from ${scope} are blocked until this ${window} ends (UTC), or until an admin raises the spending limit.`
 }
 
-function utc(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/** "Tue 2026-12-13 14:00 UTC": the day name first, so a reader does not have to work out their own offset to place it. */
+export function utc(ms: number): string {
+  const d = new Date(ms)
+  return `${DAY_NAMES[d.getUTCDay()]!} ${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
 /** A short line for the footer: the one address, or the first plus a count, when a rule lists several. */
@@ -83,10 +100,13 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null, to: string[]
   const subject = a.kind === 'breach'
     ? `[AI Gateway] ${a.ruleName}: ${scope} passed ${amount(a.metric, a.threshold)} per ${a.window}`
     : `[AI Gateway] Cleared: ${a.ruleName} (${scope})`
-  const what = a.metric === 'spend' ? 'spend' : 'calls'
+  // The exact figures live in the facts box below, once. The headline says only what happened, so the
+  // two never print the same number twice.
   const headline = a.windowEnded
-    ? `Rule "${a.ruleName}" has cleared: the ${a.window} ended. The last ${what} seen for ${scope} in it was ${amount(a.metric, a.value)}. The limit is ${amount(a.metric, a.threshold)}.`
-    : `Rule "${a.ruleName}"${a.kind === 'breach' ? '' : ' has cleared'}: ${what} for ${scope} is ${amount(a.metric, a.value)} this ${a.window}. The limit is ${amount(a.metric, a.threshold)}.`
+    ? `Rule "${a.ruleName}" has cleared: the ${a.window} for ${scope} ended.`
+    : a.kind === 'breach'
+      ? `Rule "${a.ruleName}" passed its limit for ${scope} this ${a.window}.`
+      : `Rule "${a.ruleName}" has cleared for ${scope}.`
   const callsText = (n: number) => `${n} ${n === 1 ? 'call' : 'calls'}`
   // A calls rule shows no money, so its text has no '$'.
   const rowValue = (r: { spend: number; calls: number }) => (a.metric === 'spend' ? `${money(r.spend)}, ${callsText(r.calls)}` : callsText(r.calls))
@@ -101,12 +121,7 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null, to: string[]
     ? `Counted from ${since}.`
     : `Counted since ${since}.`
 
-  let changeLink: { text: string; url: string } | null = null
-  if (publicUrl && a.ruleId) {
-    let base = publicUrl
-    while (base.endsWith('/')) base = base.slice(0, -1)
-    changeLink = { text: `Change this ${a.ruleKind === 'cap' ? 'spending limit' : 'alert'}`, url: `${base}/admin/alerts?rule=${encodeURIComponent(a.ruleId)}` }
-  }
+  const toChange = changeLink(publicUrl, a.ruleId, a.ruleKind)
 
   const blocks: EmailBlock[] = [{ kind: 'paragraph', text: headline }]
   if (blockedNote) blocks.push({ kind: 'warning', text: blockedNote })
@@ -117,7 +132,7 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null, to: string[]
   ] })
   for (const s of sections) blocks.push({ kind: 'rows', title: s.title, rows: s.rows.map((r) => ({ label: r.key, value: rowValue(r) })) })
   if (url) blocks.push({ kind: 'button', label: 'Open in the dashboard', href: url })
-  if (changeLink) blocks.push({ kind: 'link', label: changeLink.text, href: changeLink.url })
+  if (toChange) blocks.push({ kind: 'link', label: toChange.text, href: toChange.url })
 
   const { html, text } = renderEmail({
     kicker: a.kind === 'breach' ? 'ALERT' : 'CLEARED',
@@ -137,9 +152,15 @@ export const SUMMARY_MAX_LINES = 50
 export interface SummaryFacts {
   kind: 'breach' | 'recovery'
   ruleName: string
+  ruleId?: string
+  ruleKind?: 'alert' | 'cap'
+  scopeType: ScopeType
   metric: Metric
   window: TimeWindow
   threshold: number
+  /** The window one of the listed items was checked in, for the "Open in the dashboard" link. */
+  windowStart: number
+  now: number
   /** One entry per scope value: its text (like "actor bot-a") and its number. */
   items: { scope: string; value: number }[]
 }
@@ -150,17 +171,24 @@ export function summaryEmail(f: SummaryFacts, publicUrl: string | null = null, t
   const subject = f.kind === 'breach'
     ? `[AI Gateway] ${f.ruleName}: ${n} more passed the limit`
     : `[AI Gateway] Cleared: ${f.ruleName}: ${n} more cleared`
+  // The limit and each value are the rows table below, so the headline does not repeat them.
   const headline = f.kind === 'breach'
-    ? `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'app or caller' : 'apps or callers'} passed the limit of ${amount(f.metric, f.threshold)} per ${f.window}. They are listed here instead of one email each.`
+    ? `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'app or caller' : 'apps or callers'} passed the limit. They are listed here instead of one email each.`
     : `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'app or caller' : 'apps or callers'} cleared. They are listed here instead of one email each.`
   const items = f.items.slice(0, SUMMARY_MAX_LINES).map((i) => ({ label: forReading(i.scope), value: amount(f.metric, i.value) }))
   const more = n > SUMMARY_MAX_LINES ? `and ${n - SUMMARY_MAX_LINES} more` : null
+  // No single scope value covers a digest of many, so the dashboard link has no scope filter.
+  const url = logsLink(publicUrl, { scopeType: f.scopeType, scopeValue: null, windowStart: f.windowStart, now: f.now, kind: f.kind })
+  const toChange = changeLink(publicUrl, f.ruleId, f.ruleKind)
 
   const blocks: EmailBlock[] = [
     { kind: 'paragraph', text: headline },
+    { kind: 'facts', rows: [{ label: 'Limit', value: amount(f.metric, f.threshold) }] },
     { kind: 'rows', title: 'Values', rows: items },
   ]
   if (more) blocks.push({ kind: 'note', text: more })
+  if (url) blocks.push({ kind: 'button', label: 'Open in the dashboard', href: url })
+  if (toChange) blocks.push({ kind: 'link', label: toChange.text, href: toChange.url })
 
   const { html, text } = renderEmail({
     kicker: f.kind === 'breach' ? 'ALERT' : 'CLEARED',

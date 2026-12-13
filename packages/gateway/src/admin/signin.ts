@@ -8,18 +8,23 @@ import { normalizeCode, normalizeEmail, randomCode, randomValue } from './sessio
 // One-time codes: the setup code for the first admin, and sign-in codes sent by email.
 // Every code is stored as a hash. Limits are counted from rows, so they hold with more than one server.
 
-/** The sign-in code email's facts, links, and subject line, pulled out so a preview script can render it without a database. */
+/**
+ * The sign-in code email's facts, links, and subject line, pulled out so a preview script can render
+ * it without a database. The code stays in the subject on purpose (a product decision, 2026-12-13): most people
+ * read it off a phone notification before opening the email. Inside the body it shows once, in the
+ * big box; the sentence that restates it is a small caption under the box, not a second full-size
+ * line above it, so the code still reads as one thing, not two.
+ */
 export function signinCodeEmail(code: string, minutes: number, email: string, host: string | null) {
   return {
     subject: `[AI Gateway] Your sign-in code: ${code}`,
     ...renderEmail({
       kicker: 'SIGN-IN CODE', title: 'Your sign-in code',
       blocks: [
+        { kind: 'code', value: code },
         // The sentence, not just the big box, carries the code: test helpers across the suite pull
         // the code out of the plain-text body with a "code is ..." match.
-        { kind: 'paragraph', text: `Your sign-in code is ${code}.` },
-        { kind: 'code', value: code },
-        { kind: 'paragraph', text: `It works once and for ${minutes} minutes.` },
+        { kind: 'note', text: `Your sign-in code is ${code}. It works once and for ${minutes} minutes.` },
         { kind: 'note', text: 'If you did not ask for it, ignore this email.' },
       ],
       footer: { host, recipient: email, reason: 'You are receiving this because someone asked to sign in to AI Gateway with this email address.' },

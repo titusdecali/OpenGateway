@@ -79,10 +79,11 @@ export async function createSession(deps: Pick<Deps, 'db' | 'now'>, userId: stri
   return { value, hash, expiresAt }
 }
 
-/** Creates a session for the user and sets the cookie. */
+/** Creates a session for the user and sets the cookie. Marks the user as having signed in, for the People list. */
 export async function startSession(deps: Pick<Deps, 'db' | 'now' | 'serverUrl'>, c: Context, userId: string): Promise<void> {
   const { value } = await createSession(deps, userId)
   setCookie(c, SESSION_COOKIE, value, { httpOnly: true, sameSite: 'Lax', secure: isSecure(deps, c), path: '/admin', maxAge: SESSION_TTL_MS / 1000 })
+  await deps.db.updateTable('users').set({ last_signin_at: deps.now() }).where('id', '=', userId).execute()
 }
 
 export async function endSession(deps: Pick<Deps, 'db'>, c: Context): Promise<void> {

@@ -1,9 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright'
-import { inviteEmail } from '../src/admin/routes-access'
+import { inviteEmail, personChangedEmail, tokenOwnerEmail, tokenRevokedEmail, grantChangedEmail } from '../src/admin/routes-access'
 import { signinCodeEmail } from '../src/admin/signin'
 import { testEmail } from '../src/admin/routes-site'
 import { alertEmail, summaryEmail, type AlertFacts } from '../src/alerts/message'
+import { providerKeyRejectedEmail } from '../src/catalog/sync'
 import { renderEmail } from '../src/email/layout'
 
 // Writes every email the gateway sends, with realistic sample data, as HTML to this folder, then
@@ -37,14 +38,14 @@ const unusualSpendPreview = () => {
   const host = HOST
   const base = PUBLIC_URL
   return {
-    subject: '[AI Gateway] Unusual spend: namespace billing.invoices',
+    subject: '[AI Gateway] Unusual spend: app billing.invoices',
     ...renderEmail({
-      kicker: 'UNUSUAL SPEND', title: 'Unusual spend: namespace billing.invoices',
+      kicker: 'UNUSUAL SPEND', title: 'Unusual spend: app billing.invoices',
       blocks: [
-        { kind: 'paragraph', text: 'Spend for namespace billing.invoices was $84.20 in the hour 2026-12-13T13:00:00.000Z to 2026-12-13T14:00:00.000Z (UTC). The usual for this hour of the week is $12.40. The limit used is $38.00.' },
+        { kind: 'paragraph', text: 'Spend for app billing.invoices was unusual in the hour Sun 2026-12-13 13:00 UTC to Sun 2026-12-13 14:00 UTC.' },
         { kind: 'facts', rows: [{ label: 'Spend', value: '$84.20' }, { label: 'Usual', value: '$12.40' }, { label: 'Limit', value: '$38.00' }] },
-        { kind: 'rows', title: 'Top namespaces', rows: [{ label: 'billing.invoices', value: '$84.20, 640 calls' }] },
-        { kind: 'rows', title: 'Top actors', rows: [{ label: 'bot-invoices', value: '$71.10, 520 calls' }, { label: 'bot-reminders', value: '$13.10, 120 calls' }] },
+        { kind: 'rows', title: 'Top apps', rows: [{ label: 'billing.invoices', value: '$84.20, 640 calls' }] },
+        { kind: 'rows', title: 'Top callers', rows: [{ label: 'bot-invoices', value: '$71.10, 520 calls' }, { label: 'bot-reminders', value: '$13.10, 120 calls' }] },
         { kind: 'button', label: 'Open in the dashboard', href: `${base}/admin/logs?from=1765630800000&to=1765634400000&namespace=billing.invoices` },
         { kind: 'link', label: 'Change this alert', href: `${base}/admin/alerts?tab=unusual` },
       ],
@@ -55,16 +56,23 @@ const unusualSpendPreview = () => {
 
 const emails: Record<string, { subject: string; html: string; text: string }> = {
   'signin': signinCodeEmail('K7QX-9N2H', 10, 'ada@example.com', HOST),
-  'invite': inviteEmail('Ada Lovelace', 'engineer', 'bea@example.com', `${PUBLIC_URL}/admin`),
+  'invite': inviteEmail('Ada Lovelace', 'engineer', 'bea@example.com', `${PUBLIC_URL}/admin`, 'Check our OpenAI spend once you are in.'),
   'test-email': testEmail('ada@example.com', HOST),
   'alert-breach': alertEmail(baseFacts, PUBLIC_URL, recipients),
   'alert-cap-breach': alertEmail({ ...baseFacts, ruleKind: 'cap', ruleName: 'Monthly cap', window: 'month', threshold: 500, value: 512.30, ruleId: 'rule_cap' }, PUBLIC_URL, recipients),
   'alert-cleared': alertEmail({ ...baseFacts, kind: 'recovery', windowEnded: true, value: 64.10 }, PUBLIC_URL, recipients),
   'alert-summary': summaryEmail({
-    kind: 'breach', ruleName: 'Per-caller cap', metric: 'spend', window: 'day', threshold: 20,
+    kind: 'breach', ruleName: 'Per-caller cap', ruleId: 'rule_percaller', ruleKind: 'cap', scopeType: 'actor', metric: 'spend', window: 'day', threshold: 20,
+    windowStart: Date.UTC(2026, 11, 13, 0, 0, 0), now: Date.UTC(2026, 11, 13, 14, 0, 0),
     items: Array.from({ length: 12 }, (_, i) => ({ scope: `actor bot-${String(i).padStart(2, '0')}`, value: 20 + i })),
   }, PUBLIC_URL, ['ada@example.com']),
   'unusual-spend': unusualSpendPreview(),
+  'token-owner': tokenOwnerEmail('Ada Lovelace', 'support-chat', ['support.chat'], 'bea@example.com', `${PUBLIC_URL}/admin`),
+  'token-revoked': tokenRevokedEmail('Ada Lovelace', 'bea’s laptop', 'bea@example.com', `${PUBLIC_URL}/admin`),
+  'grant-changed': grantChangedEmail('Ada Lovelace', { allowedNamespaces: ['billing.*', 'support'], allowedTiers: ['cheapest', 'fast-cheap'], maxTtlHours: 168 }, 'bea@example.com', `${PUBLIC_URL}/admin`),
+  'person-turned-off': personChangedEmail('Ada Lovelace', 'Ada Lovelace turned off your sign-in. You are signed out and cannot sign in.', 'bea@example.com', `${PUBLIC_URL}/admin`, false),
+  'person-role-changed': personChangedEmail('Ada Lovelace', 'Ada Lovelace changed your role to viewer.', 'bea@example.com', `${PUBLIC_URL}/admin`, true),
+  'key-rejected': providerKeyRejectedEmail('openai', 'prod', 'HTTP 401', PUBLIC_URL, ['ada@example.com']),
 }
 
 mkdirSync(OUT_DIR, { recursive: true })

@@ -3,6 +3,7 @@ import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError, type GatewayToken } from '../../api'
 import GwButton from '../../components/GwButton.vue'
+import GwCopy from '../../components/GwCopy.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import { shortTime } from '../../format'
 import { tierName } from '../../models-logic'
@@ -19,8 +20,10 @@ const confirming = ref(false)
 const busy = ref(false)
 const error = ref<ApiError | null>(null)
 const done = ref('')
+// Set only when someone else held or owned this key: whether they were emailed, or the message to send them yourself.
+const revokeNotice = ref<{ status: 'sent' | 'failed' | 'off'; message: string } | null>(null)
 
-watch(() => props.token?.id, () => { confirming.value = false; error.value = null; done.value = '' })
+watch(() => props.token?.id, () => { confirming.value = false; error.value = null; done.value = ''; revokeNotice.value = null })
 
 function onAsk() { confirming.value = true }
 function onCancel() { confirming.value = false }
@@ -29,9 +32,11 @@ async function onRevoke() {
   if (!props.token) return
   busy.value = true
   error.value = null
+  revokeNotice.value = null
   try {
-    await api(`/tokens/${encodeURIComponent(props.token.id)}/revoke`, { body: {} })
+    const res = await api<{ notice?: 'sent' | 'failed' | 'off'; message?: string }>(`/tokens/${encodeURIComponent(props.token.id)}/revoke`, { body: {} })
     done.value = t('Revoked "{label}". Calls that use it fail from now on.', { label: props.token.label })
+    if (res.notice) revokeNotice.value = { status: res.notice, message: res.message ?? '' }
     confirming.value = false
     emit('revoked')
   } catch (e) {
@@ -80,6 +85,20 @@ const limitLink = computed(() => ({ path: '/alerts', query: { rule: 'new', kind:
         <p v-if="error" class="form-error" role="alert">{{ error.message }} <span class="fix">{{ error.fix }}</span></p>
       </section>
       <p class="saved" role="status" aria-live="polite">{{ done }}</p>
+      <div v-if="revokeNotice" class="revoke-notice">
+        <p v-if="revokeNotice.status === 'sent'" class="saved" role="status">{{ t('Emailed them that this key was revoked.') }}</p>
+        <template v-else>
+          <p v-if="revokeNotice.status === 'failed'" class="form-error" role="alert">{{ t('The email did not go out. Send them this message yourself. The server log says why.') }}</p>
+          <p v-else>{{ t('Email is not set up, so send them this message yourself.') }}</p>
+          <p class="message-box">{{ revokeNotice.message }}</p>
+          <div class="form-actions"><GwCopy :text="revokeNotice.message" :label="t('Copy message')" /></div>
+        </template>
+      </div>
     </template>
   </GwPanel>
 </template>
+
+<style scoped>
+.revoke-notice { display: grid; gap: 8px; margin-top: 12px; }
+.message-box { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); user-select: all; overflow-wrap: anywhere; }
+</style>

@@ -98,4 +98,7 @@ export default {
   "On. Reports and Ask use {model}.": "켜짐. 리포트와 질문에 {model}을(를) 사용합니다.",
   "Off. Reports and Ask are off.": "꺼짐. 리포트와 질문을 사용할 수 없습니다.",
   "The Generate report button on the Overview page, and the Ask button on every page. Each answer is a paid AI call, logged under {namespace}. It sends usage numbers and names (apps, people, key names, models) to the model's provider. It never sends prompt or answer text.": "개요 페이지의 리포트 생성 버튼과 모든 페이지의 질문 버튼입니다. 각 답변은 유료 AI 호출이며 {namespace} 아래에 기록됩니다. 사용량 수치와 이름(앱, 사용자, 키 이름, 모델)을 모델 제공업체로 보냅니다. 프롬프트나 답변 텍스트는 보내지 않습니다.",
+
+  // r12: removing the email service also costs single-code sign-in, not just alerts
+  "People without single sign-on will then need you to read their code from the server log and tell them, every time they sign in.": "SSO를 쓰지 않는 사람은 로그인할 때마다 서버 로그에서 코드를 읽어 알려 줘야 합니다.",
 } satisfies Record<string, string>

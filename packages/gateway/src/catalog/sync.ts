@@ -1,5 +1,7 @@
+import { claim } from '../alerts/evaluate'
 import { inChunks, insertRowsPerStatement } from '../db/d1'
 import type { CatalogModelRow, ModelStatus } from '../db/types'
+import { renderEmail } from '../email/layout'
 import type { Deps } from '../pipeline'
 import { usableKeys } from '../routing'
 import { getSetting, setSetting, type SyncProviderReport, type SyncReport } from '../settings'
@@ -17,7 +19,9 @@ export const CATALOG_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000
 // so the D1 driver needs a smaller batch.
 const INSERT_BATCH = 100
 
-export type SyncDeps = Pick<Deps, 'db' | 'masterKey' | 'fetch' | 'now'>
+// email/emailFrom/publicUrl are optional: most callers of syncCatalog (tests, a plain re-sync) pass
+// none of them, and then notifyRejectedKeys has nothing to send with and does nothing.
+export type SyncDeps = Pick<Deps, 'db' | 'masterKey' | 'fetch' | 'now'> & Partial<Pick<Deps, 'email' | 'emailFrom' | 'publicUrl'>>
 type Prices = { inputPrice: number; outputPrice: number; cachedInputPrice: number | null }
 
 const price = (v: number | null): v is number => v !== null && Number.isFinite(v) && v >= 0
@@ -35,6 +39,9 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
   const now = deps.now()
   const keys = await usableKeys(deps.db, now)
   const autoApprove = await getSetting(deps.db, 'catalog.auto_approve')
+  // Read before this run's report replaces it, so a provider that goes from ok to failing can be told apart
+  // from one that was already failing (and so already told).
+  const previous = await getSetting(deps.db, 'catalog.last_sync')
   const report: SyncReport = { time: now, providers: {}, scoreFeed: null }
 
   // 1. Ask every provider that has a key.
@@ -187,5 +194,54 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
   }
 
   await setSetting(deps.db, 'catalog.last_sync', report, now)
+  await notifyRejectedKeys(deps, report, previous)
   return report
+}
+
+/** The email admins get once when a provider that had synced cleanly starts rejecting the key. Exported for the preview script. */
+export function providerKeyRejectedEmail(provider: string, keyLabel: string, errorText: string | null, publicUrl: string | null, to: string[]) {
+  let base = publicUrl
+  while (base && base.endsWith('/')) base = base.slice(0, -1)
+  const url = base ? `${base}/admin/models?tab=keys` : null
+  return {
+    subject: `[AI Gateway] ${provider} rejected a key`,
+    ...renderEmail({
+      kicker: 'KEY REJECTED', title: `${provider} rejected a key`,
+      blocks: [
+        { kind: 'warning', text: `The ${provider} key "${keyLabel}" started failing. The gateway keeps using it, so calls to ${provider} may fail, until it is replaced.` },
+        ...(errorText ? [{ kind: 'note' as const, text: errorText }] : []),
+        ...(url ? [{ kind: 'button' as const, label: 'Open Models > Keys', href: url }] : []),
+      ],
+      footer: { host: base ? new URL(base).host : null, recipient: to.length === 1 ? to[0]! : `${to[0]} and ${to.length - 1} more`, reason: 'You are receiving this because a provider key this AI Gateway uses started failing.' },
+    }),
+  }
+}
+
+/**
+ * Emails admins once when a provider that had a clean sync starts rejecting its key (the same
+ * cooldown pattern evaluateRules uses: a conditional write to alert_state, so only the run that wins
+ * it sends the email). A provider that syncs cleanly again clears the state, so a later failure emails again.
+ */
+async function notifyRejectedKeys(deps: SyncDeps, report: SyncReport, previous: SyncReport | null): Promise<void> {
+  if (!previous) return
+  for (const [provider, entry] of Object.entries(report.providers)) {
+    const stateKey = `provider_key_rejected|${provider}`
+    if (entry.ok) {
+      await deps.db.deleteFrom('alert_state').where('state_key', '=', stateKey).execute()
+      continue
+    }
+    if (previous.providers[provider]?.ok !== true) continue // was already failing (or never synced): already told, or nothing changed
+    // With no email service, nothing can be sent: skip the claim too, so a later-added service still
+    // catches a failure that started while email was off (as long as it is still unclaimed when it is added).
+    if (!deps.email || !deps.emailFrom) continue
+    const now = deps.now()
+    if (!(await claim(deps.db, stateKey, undefined, { breached: 1, window_start: now, last_email_at: now, last_value: 0 }))) continue
+    const key = await deps.db.selectFrom('provider_keys').select('label').where('provider', '=', provider).where('status', 'in', ['active', 'draining']).orderBy('created_at', 'desc').executeTakeFirst()
+    const admins = await deps.db.selectFrom('users').select('email').where('role', '=', 'admin').where('disabled_at', 'is', null).orderBy('email').execute()
+    if (admins.length === 0) continue
+    const to = admins.map((a) => a.email)
+    try {
+      await deps.email.send({ from: deps.emailFrom, to, ...providerKeyRejectedEmail(provider, key?.label ?? provider, entry.error ?? null, deps.publicUrl ?? null, to) })
+    } catch { /* best effort: Models > Keys already shows "Key rejected" either way */ }
+  }
 }

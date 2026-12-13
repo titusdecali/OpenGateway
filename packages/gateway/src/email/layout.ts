@@ -63,7 +63,11 @@ export interface EmailParts {
   }
 }
 
-const esc = (s: string) => escapeHtml(s).replace(/\n/g, '<br>')
+// Geist is not web-loaded, so most inboxes fall back to a system sans font there. In that fallback,
+// a capital "AI" in running sans text reads as a lowercase "l" ("Al Gateway"). Wrapping just the "AI"
+// in the mono font (whose capital I has a clear form) fixes it without touching the rest of the words.
+const AI_GATEWAY_HTML = (mono: string) => `<span style="font-family:${mono}">AI</span> Gateway`
+const esc = (s: string) => escapeHtml(s).replace(/\n/g, '<br>').replace(/AI Gateway/g, AI_GATEWAY_HTML(FONT_MONO))
 const tr = (html: string) => `<tr><td>${html}</td></tr>`
 
 function blockHtml(b: EmailBlock): string {
@@ -139,7 +143,7 @@ ${parts.blocks.map(blockHtml).join('\n')}
 </td></tr></table>
 <table role="presentation" width="${CARD_WIDTH}" cellpadding="0" cellspacing="0" class="pl-full" style="width:${CARD_WIDTH}px;max-width:${CARD_WIDTH}px;">
 <tr><td align="center" style="padding:20px 10px 0;font:12px/18px ${FONT_MONO};color:${MUTED};word-break:break-word;">${escapeHtml(statusLine)}</td></tr>
-<tr><td align="center" style="padding:4px 10px 0;font:13px/18px ${FONT_SANS};color:${MUTED};">${escapeHtml(parts.footer.reason)}</td></tr>
+<tr><td align="center" style="padding:4px 10px 0;font:13px/18px ${FONT_SANS};color:${MUTED};">${esc(parts.footer.reason)}</td></tr>
 </table>
 </td></tr></table>
 </body>

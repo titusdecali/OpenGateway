@@ -297,8 +297,11 @@ async function sendSummary(deps: AlertDeps, from: string | null, rule: AlertRule
   let emailed = false
   let error: string | null = listed.length === 0 ? OVER_LIMIT_ERROR : !deps.email || !from ? 'email is not set up' : null
   if (!error && deps.email && from) {
+    // Every item in one summary run shares the rule, so the first item's window is good enough for the link.
+    const first = over[0]!
     const msg = summaryEmail({
-      kind, ruleName: rule.name, metric: rule.metric, window: rule.time_window, threshold: rule.threshold,
+      kind, ruleName: rule.name, ruleId: rule.id, ruleKind: rule.kind, scopeType: rule.scope_type, metric: rule.metric, window: rule.time_window, threshold: rule.threshold,
+      windowStart: first.ws, now: first.windowEnded ? nextWindowStart(first.ws, rule.time_window) : first.now,
       items: over.map((c) => ({ scope: scopeText(rule.scope_type, c.scopeValue), value: c.value })),
     }, deps.publicUrl, listed)
     try {

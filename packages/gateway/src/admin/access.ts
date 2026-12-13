@@ -203,25 +203,50 @@ export async function updateNamespace(db: Db, name: string, patch: { log_text?: 
   return publicNamespace(await db.selectFrom('namespaces').selectAll().where('name', '=', name).executeTakeFirstOrThrow())
 }
 
-export async function deleteNamespace(db: Db, name: string): Promise<void> {
+/**
+ * True when a token's app pattern names this app: an exact match, or a prefix such as billing.* that
+ * covers it. A bare "*" (every app) does not count: it is not scoped to this app the way the others
+ * naming it are, and almost every admin key would otherwise block every delete.
+ * Mirrors NamespacesTab.vue's own `names()`, so the app panel's "Access keys for this app" list and
+ * this check never disagree about which keys name an app.
+ */
+function patternNamesApp(pattern: string, name: string): boolean {
+  if (pattern === name) return true
+  if (pattern === '*' || !pattern.endsWith('.*')) return false
+  const prefix = pattern.slice(0, -2)
+  return name === prefix || name.startsWith(prefix + '.')
+}
+
+export async function deleteNamespace(db: Db, name: string, now: number): Promise<void> {
   const ns = await db.selectFrom('namespaces').select('name').where('name', '=', name).executeTakeFirst()
   if (!ns) throw fail('not_found', `No namespace "${name}".`, 'List the namespaces and use one of the names.')
-  const [tiers, rules, alerts] = await Promise.all([
+  const [tiers, rules, alerts, tokens] = await Promise.all([
     db.selectFrom('tier_settings').select('tier').where('namespace', '=', name).orderBy('tier').execute(),
     db.selectFrom('rules').select('name').where('scope_namespace', '=', name).orderBy('name').execute(),
     db.selectFrom('alert_rules').select('name').where('scope_type', '=', 'namespace').where('scope_value', '=', name).orderBy('name').execute(),
+    // Live only: a revoked or expired key can never call again (authenticate() refuses both the same
+    // way), so neither blocks anything by being left pointed at a deleted app.
+    db.selectFrom('gateway_tokens').select(['label', 'allowed_namespaces'])
+      .where('revoked_at', 'is', null)
+      .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', now)]))
+      .execute(),
   ])
+  const keys = tokens.filter((t) => safeList(t.allowed_namespaces).some((p) => patternNamesApp(p, name)))
   const uses: string[] = []
   if (tiers.length > 0) uses.push(`tier settings for ${tiers.map((t) => t.tier).join(', ')}`)
   if (rules.length > 0) uses.push(`rules ${rules.map((r) => `"${r.name}"`).join(', ')}`)
   if (alerts.length > 0) uses.push(`alert rules ${alerts.map((a) => `"${a.name}"`).join(', ')}`)
+  if (keys.length > 0) uses.push(`access keys ${keys.map((k) => `"${k.label}"`).join(', ')}`)
   if (uses.length > 0) throw fail('conflict', `The namespace "${name}" is still named by ${uses.join('; ')}.`, 'Change or delete those first, then delete the namespace.')
   await db.deleteFrom('namespaces').where('name', '=', name).execute()
 }
 
 // ---------------------------------------------------------------- users and grants
 
-const publicUserRow = (u: UserRow) => ({ id: u.id, email: u.email, name: u.name, role: u.role, created_at: u.created_at, disabled: u.disabled_at !== null })
+const publicUserRow = (u: UserRow) => ({
+  id: u.id, email: u.email, name: u.name, role: u.role, created_at: u.created_at, disabled: u.disabled_at !== null,
+  lastSignInAt: u.last_signin_at,
+})
 
 export async function listUsers(db: Db, p: { limit: number; cursor?: string }) {
   let q = db.selectFrom('users').selectAll()
@@ -236,14 +261,23 @@ export async function createUser(db: Db, input: { email: string; name: string; r
   if (await db.selectFrom('users').select('id').where('email', '=', input.email).executeTakeFirst()) {
     throw fail('conflict', `A user with the email ${input.email} exists.`, 'Edit that user instead.')
   }
-  const row: UserRow = { id: crypto.randomUUID(), email: input.email, name: input.name, role: input.role, created_at: now, disabled_at: null, password_hash: null }
+  const row: UserRow = { id: crypto.randomUUID(), email: input.email, name: input.name, role: input.role, created_at: now, disabled_at: null, password_hash: null, last_signin_at: null }
   await db.insertInto('users').values(row).execute()
   return publicUserRow(row)
 }
 
+/**
+ * `before` is the row this call itself read and used to decide what to write, not a second,
+ * separately-timed read: a caller that emails the person about "what changed" should compare
+ * against this one, not read its own copy, so two near-simultaneous requests read the closest thing
+ * to a consistent "before" this function has. (D1 has no interactive transactions, so this is not a
+ * full guard against a write that lands in between; the last-active-admin case below is the one
+ * change this function does guard against that.)
+ */
 export async function updateUser(db: Db, id: string, patch: { name?: string; role?: Role; disabled?: boolean }, now: number) {
   const user = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst()
   if (!user) throw fail('not_found', 'No such user.', 'List the users and use one of the ids.')
+  const before = { email: user.email, role: user.role, disabled_at: user.disabled_at }
   const set: { name?: string; role?: Role; disabled_at?: number | null } = {}
   if (patch.name !== undefined) set.name = patch.name
   if (patch.role !== undefined) set.role = patch.role
@@ -259,11 +293,19 @@ export async function updateUser(db: Db, id: string, patch: { name?: string; rol
     // each remove the other admin wait for each other. SQLite runs one write at a time and has no such lock.
     if (isPostgres(db)) await trx.selectFrom('users').select('id').where('role', '=', 'admin').where('disabled_at', 'is', null).forUpdate().execute()
     let q = trx.updateTable('users').set(set).where('id', '=', id)
+    // Write only if the role and on/off state are still what was read above. The caller emails the person
+    // about what changed, so two identical requests at once must not both count as the change.
+    if (set.disabled_at !== undefined) q = q.where('disabled_at', user.disabled_at === null ? 'is' : 'is not', null)
+    if (set.role !== undefined) q = q.where('role', '=', user.role)
     if (isActiveAdmin && !staysActiveAdmin) {
       q = q.where((eb) => eb.exists(eb.selectFrom('users').select('id').where('role', '=', 'admin').where('disabled_at', 'is', null).where('id', '!=', id)))
     }
     const res = await q.executeTakeFirst()
     if (Number(res.numUpdatedRows) === 0) {
+      const latest = await trx.selectFrom('users').select(['role', 'disabled_at']).where('id', '=', id).executeTakeFirst()
+      if (!latest || latest.role !== user.role || (latest.disabled_at === null) !== (user.disabled_at === null)) {
+        throw fail('conflict', 'Someone changed this person at the same moment.', 'Open them again to see their current role and state.')
+      }
       throw fail('conflict', 'This is the last active admin. The gateway needs one.', 'Make another user an admin first.')
     }
     // A user who is turned off, or whose role changed, signs in again. Old sessions must not carry the old rights.
@@ -271,7 +313,31 @@ export async function updateUser(db: Db, id: string, patch: { name?: string; rol
       await trx.deleteFrom('sessions').where('user_id', '=', id).execute()
     }
   })
-  return publicUserRow(await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow())
+  return { ...publicUserRow(await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow()), before }
+}
+
+export interface UserImpact {
+  ownedKeys: { id: string; label: string }[]
+  heldKeys: { id: string; label: string }[]
+  alertRules: { id: string; name: string }[]
+}
+
+/**
+ * What turning this person off would also affect, shown before the admin confirms: access keys they
+ * own (an agent key whose calls would start failing), access keys they hold themselves, and alert
+ * rules that still list their email as a recipient.
+ */
+export async function userImpact(db: Db, userId: string): Promise<UserImpact> {
+  const user = await db.selectFrom('users').select('email').where('id', '=', userId).executeTakeFirst()
+  if (!user) throw fail('not_found', 'No such user.', 'List the users and use one of the ids.')
+  const [ownedKeys, heldKeys, rules] = await Promise.all([
+    db.selectFrom('gateway_tokens').select(['id', 'label']).where('owner_id', '=', userId).where('revoked_at', 'is', null).orderBy('label').execute(),
+    db.selectFrom('gateway_tokens').select(['id', 'label']).where('actor_type', '=', 'human').where('actor_id', '=', userId).where('revoked_at', 'is', null).orderBy('label').execute(),
+    db.selectFrom('alert_rules').select(['id', 'name', 'recipients']).execute(),
+  ])
+  const email = user.email.toLowerCase()
+  const alertRules = rules.filter((r) => safeList(r.recipients).some((a) => a.toLowerCase() === email)).map((r) => ({ id: r.id, name: r.name }))
+  return { ownedKeys, heldKeys, alertRules }
 }
 
 /** The grant of one user, or null when none was set. The dashboard's grant editor reads it. */
@@ -387,12 +453,18 @@ export async function createOwnToken(deps: Deps, user: UserRow, input: Omit<Toke
   return makeToken(deps, { ...rest, actorType: 'human', actorId: user.id, ownerId: null, expiresAt: deps.now() + lifetimeMs })
 }
 
-/** An admin may revoke any token. Anyone else, only a token they hold or own. Revoking twice keeps the first time. */
+/**
+ * An admin may revoke any token. Anyone else, only a token they hold or own. Revoking twice keeps the
+ * first time. `justRevoked` is true only for the call whose own write changed the row, so two
+ * concurrent requests (a double-click, a client retry) both reading the token as live cannot both
+ * think they were the one to revoke it.
+ */
 export async function revokeToken(db: Db, user: UserRow, id: string, now: number) {
   const row = await db.selectFrom('gateway_tokens').select(TOKEN_COLUMNS).where('id', '=', id).executeTakeFirst()
   if (!row) throw fail('not_found', 'No such token.', 'List the tokens and use one of the ids.')
   const mine = (row.actor_type === 'human' && row.actor_id === user.id) || row.owner_id === user.id
   if (user.role !== 'admin' && !mine) throw fail('forbidden', 'This token is not yours.', 'Ask an admin to revoke it.')
-  await db.updateTable('gateway_tokens').set({ revoked_at: now }).where('id', '=', id).where('revoked_at', 'is', null).execute()
-  return publicToken({ ...row, revoked_at: row.revoked_at ?? now })
+  const res = await db.updateTable('gateway_tokens').set({ revoked_at: now }).where('id', '=', id).where('revoked_at', 'is', null).executeTakeFirst()
+  const justRevoked = Number(res.numUpdatedRows ?? 0) > 0
+  return { ...publicToken({ ...row, revoked_at: row.revoked_at ?? now }), justRevoked }
 }

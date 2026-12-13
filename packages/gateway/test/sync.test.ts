@@ -6,7 +6,8 @@ import { SourceError, type CatalogSource, type SourceModel } from '../src/catalo
 import type { Db } from '../src/db/types'
 import { encryptSecret } from '../src/vault'
 import { getSetting, setSetting } from '../src/settings'
-import { fixture, makeDeps, model } from './helpers'
+import { addUser } from './admin-helpers'
+import { fixture, makeDeps, model, withEmail } from './helpers'
 
 const KEY = 'sk-or-test-key-1234'
 const MODELS_URL = 'https://openrouter.ai/api/v1/models'
@@ -232,6 +233,52 @@ describe('syncCatalog: errors', () => {
     await addKey(deps, 'openrouter')
     const report = await syncCatalog(deps, { openrouter: src('openrouter', [m('a')]) })
     expect(await getSetting(deps.db, 'catalog.last_sync')).toEqual(report)
+  })
+})
+
+describe('syncCatalog: a provider key that starts being rejected', () => {
+  test('emails admins once, naming the key and the provider, when a provider that had synced cleanly starts failing', async () => {
+    const { deps } = await makeDeps()
+    await addUser(deps, 'u1', 'admin')
+    const mail = withEmail(deps)
+    deps.emailFrom = 'gateway@example.com'
+    await addKey(deps, 'openrouter')
+    // Run 1: a clean sync.
+    await syncCatalog(deps, { openrouter: src('openrouter', [m('a')]) })
+    expect(mail.sent).toHaveLength(0)
+    // Run 2: the same key starts failing.
+    await syncCatalog(deps, { openrouter: failing('openrouter', new SourceError('HTTP 401')) })
+    expect(mail.sent).toHaveLength(1)
+    expect(mail.sent[0]).toMatchObject({ from: 'gateway@example.com', to: ['u1@example.com'], subject: '[AI Gateway] openrouter rejected a key' })
+    expect(mail.sent[0]!.text).toContain('main') // the key's label
+    expect(mail.sent[0]!.text).toContain('HTTP 401')
+    // Run 3: still failing. Already told, so no second email.
+    await syncCatalog(deps, { openrouter: failing('openrouter', new SourceError('HTTP 401')) })
+    expect(mail.sent).toHaveLength(1)
+    // Run 4: clean again. Run 5: fails again. Told a second time.
+    await syncCatalog(deps, { openrouter: src('openrouter', [m('a')]) })
+    await syncCatalog(deps, { openrouter: failing('openrouter', new SourceError('HTTP 401')) })
+    expect(mail.sent).toHaveLength(2)
+  })
+
+  test('a provider that was already failing, or one synced for the first time, emails nobody', async () => {
+    const { deps } = await makeDeps()
+    await addUser(deps, 'u1', 'admin')
+    const mail = withEmail(deps)
+    deps.emailFrom = 'gateway@example.com'
+    await addKey(deps, 'openrouter')
+    // First run ever for this provider: already failing on run 1, so there is no "was clean" run to compare against.
+    await syncCatalog(deps, { openrouter: failing('openrouter', new SourceError('HTTP 401')) })
+    await syncCatalog(deps, { openrouter: failing('openrouter', new SourceError('HTTP 401')) })
+    expect(mail.sent).toHaveLength(0)
+  })
+
+  test('with no email service set up, nothing is sent and the sync still finishes', async () => {
+    const { deps } = await makeDeps()
+    await addUser(deps, 'u1', 'admin')
+    await addKey(deps, 'openrouter')
+    await syncCatalog(deps, { openrouter: src('openrouter', [m('a')]) })
+    await expect(syncCatalog(deps, { openrouter: failing('openrouter', new SourceError('HTTP 401')) })).resolves.toBeDefined()
   })
 })
 

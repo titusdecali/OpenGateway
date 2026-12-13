@@ -97,7 +97,8 @@ export function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 // ---- Shapes the screens read.
 
 export type Role = 'admin' | 'engineer' | 'viewer'
-export interface User { id: string; email: string; name: string; role: Role }
+// disabled and lastSignInAt are on the admin-listed /users rows, not on the signed-in session's own user.
+export interface User { id: string; email: string; name: string; role: Role; disabled?: boolean; lastSignInAt?: number | null }
 
 export interface GatewayState {
   needsSetup: boolean

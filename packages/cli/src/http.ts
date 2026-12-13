@@ -69,3 +69,19 @@ export async function call(env: Env, base: string, path: string, o: CallOptions 
 export function admin(env: Env, cfg: Config, path: string, o: Omit<CallOptions, 'bearer'> = {}): Promise<any> {
   return call(env, cfg.url, `/admin/api${path}`, { ...o, bearer: cfg.session })
 }
+
+/** "Jane (jane@x.com), Bo (bo@x.com)", or "" when there are none, from GET /me's `admins`. */
+export function adminsText(admins: unknown): string {
+  if (!Array.isArray(admins)) return ''
+  return admins
+    .filter((a): a is { name?: unknown; email?: unknown } => typeof a === 'object' && a !== null)
+    .map((a) => (typeof a.email === 'string' ? (typeof a.name === 'string' && a.name ? `${a.name} (${a.email})` : a.email) : null))
+    .filter((s): s is string => s !== null)
+    .join(', ')
+}
+
+/** A fix sentence that names the admins when GET /me returned them, so a person with no company directory handy is not stuck. */
+export function askAnAdmin(admins: unknown, ask: string): string {
+  const names = adminsText(admins)
+  return names ? `${ask} Admins: ${names}.` : ask
+}

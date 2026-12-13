@@ -19,10 +19,13 @@ import { useLoad } from '../../use-load'
 // use. Admin only. The role says what a person may change. The grant says what their tokens may reach.
 const props = defineProps<{ userId: string }>()
 
-type Person = User & { created_at: number; disabled: boolean }
+type Person = User & { created_at: number; disabled: boolean; lastSignInAt: number | null }
 const list = useLoad(() => api<Page<Person>>('/users', { query: { limit: 200 } }))
 const rows = computed(() => list.data.value?.items ?? [])
 const activeCount = computed(() => rows.value.filter((p) => !p.disabled).length)
+const ROLE_RANK: Record<Role, number> = { viewer: 1, engineer: 2, admin: 3 }
+/** Access keys this person holds or owns, pre-filtered, for the links near the turn-off impact, grant, and role notes. */
+function tokensLinkFor(id: string) { return { path: '/access', query: { tab: 'tokens', person: id } } }
 
 const ROLE_OPTIONS = computed<GwOption[]>(() => [
   { value: 'admin', label: t('Admin'), hint: t('Changes everything') },
@@ -37,17 +40,19 @@ const columns = computed<GwColumn<Person>[]>(() => [
   { key: 'name', label: t('Person'), phone: 'main', width: '30%' },
   { key: 'email', label: t('Email') },
   { key: 'role', label: t('Role'), phone: 'main', format: (p) => roleText(p.role) },
-  { key: 'disabled', label: t('State'), format: (p) => (p.disabled ? t('Signed out for good') : t('Active')) },
+  { key: 'disabled', label: t('State'), format: (p) => (p.disabled ? t('Signed out for good') : p.lastSignInAt === null ? t('Never signed in') : t('Active')) },
 ])
 /** The phone's second line: the email, and the state only when it is not the normal one. */
 function phoneSub(p: Person): string[] {
-  return p.disabled ? [p.email, t('turned off')] : [p.email]
+  if (p.disabled) return [p.email, t('turned off')]
+  if (p.lastSignInAt === null) return [p.email, t('never signed in')]
+  return [p.email]
 }
 
 // ---- invite. Only the email is typed: the name is made from it (and can be changed), and an engineer
 // gets a default grant at once, so they can make an access key without a second visit here.
 const inviting = ref(false)
-const invite = ref<{ email: string; name: string; role: Role }>({ email: '', name: '', role: 'engineer' })
+const invite = ref<{ email: string; name: string; role: Role; note: string }>({ email: '', name: '', role: 'engineer', note: '' })
 // The name follows the email until the admin types a name of their own.
 const nameTouched = ref(false)
 const inviteErrors = ref<Partial<Record<'email' | 'name', string>>>({})
@@ -56,15 +61,13 @@ const inviteBusy = ref(false)
 // After adding: who was added, and the grant result for an engineer. The panel then shows the sign-in message.
 // `invite` is what the gateway did with the invite email: sent, failed, or off (no email service set up).
 type InviteResult = 'sent' | 'failed' | 'off'
-const added = ref<{ name: string; email: string; invite: InviteResult; grantError: ApiError | null } | null>(null)
-const dashboardAddress = typeof location === 'undefined' ? '' : `${location.origin}/admin`
+// `message` comes from the gateway, built from the exact same facts (role, note, role-aware
+// destination) as the real invite email, so the copy-paste fallback never falls behind it.
+const added = ref<{ name: string; email: string; invite: InviteResult; message: string; grantError: ApiError | null } | null>(null)
 const emailDelivery = computed(() => session.state?.signIn.emailDelivery ?? false)
-const message = computed(() => (added.value
-  ? t('Sign in to our AI Gateway at {address} with {email}. You get a one-time sign-in code.', { address: dashboardAddress, email: added.value.email })
-  : ''))
 
 function onInvite() {
-  invite.value = { email: '', name: '', role: 'engineer' }
+  invite.value = { email: '', name: '', role: 'engineer', note: '' }
   nameTouched.value = false
   inviteErrors.value = {}
   inviteError.value = null
@@ -81,9 +84,11 @@ function onInviteName(e: Event) {
   nameTouched.value = true
   invite.value.name = (e.target as HTMLInputElement).value
 }
+function onInviteNote(e: Event) { invite.value.note = (e.target as HTMLTextAreaElement).value }
 async function onInviteSubmit() {
   const email = invite.value.email.trim()
   const name = invite.value.name.trim() || nameFromEmail(email)
+  const note = invite.value.note.trim()
   inviteErrors.value = {
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? undefined : t('Type the email address the person signs in with.'),
     name: name ? undefined : t('Type the name to show in the dashboard.'),
@@ -92,17 +97,18 @@ async function onInviteSubmit() {
   inviteBusy.value = true
   inviteError.value = null
   try {
-    const person = await api<Person & { invite?: InviteResult }>('/users', { body: { email, name, role: invite.value.role } })
+    const person = await api<Person & { invite?: InviteResult; message?: string }>('/users', { body: { email, name, role: invite.value.role, ...(note ? { note } : {}) } })
     let grantError: ApiError | null = null
     if (invite.value.role === 'engineer') {
       try {
-        await api(`/users/${encodeURIComponent(person.id)}/grant`, { method: 'PUT', body: DEFAULT_GRANT })
+        // Silent: the invite email already says what the engineer's starting grant lets them do.
+        await api(`/users/${encodeURIComponent(person.id)}/grant`, { method: 'PUT', body: DEFAULT_GRANT, query: { silent: '1' } })
       } catch (e) {
         if (e instanceof ApiError) grantError = e
         else throw e
       }
     }
-    added.value = { name, email, invite: person.invite ?? 'off', grantError }
+    added.value = { name, email, invite: person.invite ?? 'off', message: person.message ?? '', grantError }
     await list.reload()
   } catch (e) {
     if (e instanceof ApiError) inviteError.value = e
@@ -113,21 +119,22 @@ async function onInviteSubmit() {
 }
 
 // ---- one person
-// "Email the invite again": the result line sits next to the button.
+// "Email the invite again": its own result and error, next to its own button, never the Role form's.
 const resendBusy = ref(false)
 const resendMsg = ref('')
+const resendError = ref<ApiError | null>(null)
 async function onResend() {
   if (!open.value) return
   resendBusy.value = true
   resendMsg.value = ''
-  personError.value = null
+  resendError.value = null
   try {
     const r = await api<{ invite: InviteResult }>(`/users/${encodeURIComponent(open.value.id)}/invite`, { body: {} })
     resendMsg.value = r.invite === 'sent'
       ? t('Sent to {email}.', { email: open.value.email })
       : r.invite === 'failed' ? t('The email did not go out. The server log says why.') : t('Email is not set up. Set it up in Settings.')
   } catch (e) {
-    if (e instanceof ApiError) personError.value = e
+    if (e instanceof ApiError) resendError.value = e
     else throw e
   } finally {
     resendBusy.value = false
@@ -139,6 +146,14 @@ const roleBusy = ref(false)
 const roleMsg = ref('')
 const stateBusy = ref(false)
 const personError = ref<ApiError | null>(null)
+// What an email about a turn-off, turn-on, or role change did: emailed, or the message to copy and send yourself.
+const changeNotice = ref<{ status: 'sent' | 'failed' | 'off'; message: string } | null>(null)
+// Turning a person off asks once more and lists what else that breaks, the same way other destructive
+// actions on this page already ask (KeyPanel's "Stop now", "Delete"). Turning back on needs no such step.
+const confirmingOff = ref(false)
+const offImpact = ref<{ ownedKeys: { id: string; label: string }[]; heldKeys: { id: string; label: string }[]; alertRules: { id: string; name: string }[] } | null>(null)
+const offImpactLoading = ref(false)
+const offImpactError = ref<ApiError | null>(null)
 const grant = ref({ namespaces: '', tiers: [] as string[], maxHours: '24' })
 const hasGrant = ref(false)
 const grantLoading = ref(false)
@@ -146,6 +161,9 @@ const grantBusy = ref(false)
 const grantErrors = ref<Partial<Record<'namespaces' | 'maxHours', string>>>({})
 const grantError = ref<ApiError | null>(null)
 const grantMsg = ref('')
+// What emailing the person about this grant did: emailed, or the message to copy and send yourself.
+// Null after a silent/unchanged save (the gateway sends neither field then).
+const grantNotice = ref<{ status: 'sent' | 'failed' | 'off'; message: string } | null>(null)
 
 // Keyed on the id: a save replaces the object, and that must not reset the form or its result lines.
 watch(() => open.value?.id, async () => {
@@ -154,10 +172,16 @@ watch(() => open.value?.id, async () => {
   role.value = p.role
   roleMsg.value = ''
   resendMsg.value = ''
+  resendError.value = null
   personError.value = null
+  changeNotice.value = null
+  confirmingOff.value = false
+  offImpact.value = null
+  offImpactError.value = null
   grantErrors.value = {}
   grantError.value = null
   grantMsg.value = ''
+  grantNotice.value = null
   grant.value = { namespaces: '', tiers: [], maxHours: '24' }
   hasGrant.value = false
   grantLoading.value = true
@@ -182,8 +206,10 @@ function onRole(v: string) { role.value = v as Role }
 async function patch(body: { role?: Role; disabled?: boolean }): Promise<boolean> {
   if (!open.value) return false
   personError.value = null
+  changeNotice.value = null
   try {
-    const updated = await api<Person>(`/users/${encodeURIComponent(open.value.id)}`, { method: 'PATCH', body })
+    const updated = await api<Person & { notice?: 'sent' | 'failed' | 'off'; message?: string }>(`/users/${encodeURIComponent(open.value.id)}`, { method: 'PATCH', body })
+    if (updated.notice) changeNotice.value = { status: updated.notice, message: updated.message ?? '' }
     open.value = { ...open.value, ...updated }
     await list.reload()
     return true
@@ -200,11 +226,31 @@ async function onSaveRole() {
   if (await patch({ role: role.value })) roleMsg.value = t('Saved. {name} is {role} now. Their open sessions ended, so they sign in again.', { name: open.value?.name ?? '', role: t(role.value) })
   roleBusy.value = false
 }
-async function onToggleDisabled() {
+/** Lists what else turning this person off breaks (apps they own, keys they hold, alert rules that still email them), before the admin commits to it. */
+async function onAskOff() {
   if (!open.value) return
+  confirmingOff.value = true
+  offImpact.value = null
+  offImpactError.value = null
+  offImpactLoading.value = true
+  try {
+    offImpact.value = await api(`/users/${encodeURIComponent(open.value.id)}/impact`)
+  } catch (e) {
+    if (e instanceof ApiError) offImpactError.value = e
+    else throw e
+  } finally {
+    offImpactLoading.value = false
+  }
+}
+function onCancelOff() { confirmingOff.value = false }
+async function onConfirmOff() {
   stateBusy.value = true
-  const turnOff = !open.value.disabled
-  if (await patch({ disabled: turnOff })) roleMsg.value = turnOff ? t('Turned off. They are signed out and cannot sign in.') : t('Turned on. They can sign in again.')
+  if (await patch({ disabled: true })) { roleMsg.value = t('Turned off. They are signed out and cannot sign in.'); confirmingOff.value = false }
+  stateBusy.value = false
+}
+async function onTurnOn() {
+  stateBusy.value = true
+  if (await patch({ disabled: false })) roleMsg.value = t('Turned on. They can sign in again.')
   stateBusy.value = false
 }
 
@@ -220,10 +266,12 @@ async function onSaveGrant() {
   grantBusy.value = true
   grantError.value = null
   grantMsg.value = ''
+  grantNotice.value = null
   try {
-    await api(`/users/${encodeURIComponent(open.value.id)}/grant`, { method: 'PUT', body: r.body })
+    const res = await api<{ notice?: 'sent' | 'failed' | 'off'; message?: string }>(`/users/${encodeURIComponent(open.value.id)}/grant`, { method: 'PUT', body: r.body })
     hasGrant.value = true
     grantMsg.value = t('Saved. {name}\'s own access keys may use {namespaces}, {tiers}, for up to {hours} hours.', { name: open.value.name, namespaces: namespaceListText(r.body.allowedNamespaces), tiers: r.body.allowedTiers ? r.body.allowedTiers.map(tierName).join(', ') : t('every model choice'), hours: r.body.maxTtlHours })
+    if (res.notice) grantNotice.value = { status: res.notice, message: res.message ?? '' }
   } catch (e) {
     if (e instanceof ApiError) grantError.value = e
     else throw e
@@ -256,6 +304,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
       </template>
       <template #cell-disabled="{ row }">
         <span v-if="row.disabled" class="pill neg">{{ t('Turned off') }}</span>
+        <span v-else-if="row.lastSignInAt === null" class="pill warn">{{ t('Never signed in') }}</span>
         <span v-else class="muted">{{ t('Active') }}</span>
       </template>
     </GwTable>
@@ -275,8 +324,8 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
         <p v-else-if="added.invite === 'failed'" class="form-error" role="alert">{{ t('The invite email did not go out. Send them this message yourself. The server log says why.') }}</p>
         <p v-else>{{ t('Email is not set up, so send them this message yourself.') }}</p>
         <template v-if="added.invite !== 'sent'">
-          <p class="message-box">{{ message }}</p>
-          <div class="form-actions"><GwCopy :text="message" :label="t('Copy message')" /></div>
+          <p class="message-box">{{ added.message }}</p>
+          <div class="form-actions"><GwCopy :text="added.message" :label="t('Copy message')" /></div>
         </template>
         <p v-if="added.invite === 'off'" class="muted">{{ t('Email is not set up, so their sign-in code is printed in the server log. On Cloudflare: Workers & Pages, then your Worker, then Logs. On Docker: docker compose logs gateway.') }}</p>
         <p v-if="added.grantError" class="form-error" role="alert">{{ t('Their access key limits were not saved. Open them in the list to set them.') }} {{ added.grantError.message }}</p>
@@ -292,6 +341,9 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
         <GwField v-slot="{ id }" :label="t('Role')" :hint="invite.role === 'engineer' ? t('An engineer can make access keys for every app at once. You can narrow that after.') : ''">
           <GwSelect :id="id" :model-value="invite.role" :options="ROLE_OPTIONS" @update:model-value="onInviteRole" />
         </GwField>
+        <GwField v-slot="{ id, describedBy }" :label="t('Note to them (optional)')" :hint="t('Added to the invite email, such as what to check or why they were added.')">
+          <textarea :id="id" :value="invite.note" class="input" rows="2" maxlength="1000" :aria-describedby="describedBy" @input="onInviteNote" />
+        </GwField>
         <p v-if="inviteError" class="form-error" role="alert">{{ inviteError.message }} <span class="fix">{{ inviteError.fix }}</span></p>
         <div class="form-actions"><GwButton variant="primary" type="submit" :busy="inviteBusy">{{ emailDelivery ? t('Add and email invite') : t('Add person') }}</GwButton></div>
       </form>
@@ -305,19 +357,58 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
             <GwField v-slot="{ id }" :label="t('Role')" :hint="t('Admins change everything. Engineers make their own access keys. Viewers read.')">
               <GwSelect :id="id" :model-value="role" :options="ROLE_OPTIONS" @update:model-value="onRole" />
             </GwField>
+            <p v-if="role !== open.role && ROLE_RANK[role] < ROLE_RANK[open.role]" class="muted hint-line">
+              {{ t('Access keys they already made keep what they had. Revoke them if they should stop.') }}
+              <RouterLink class="card-link" :to="tokensLinkFor(open.id)">{{ t('Open their access keys') }}</RouterLink>
+            </p>
             <div class="form-actions">
               <GwButton variant="outline" type="submit" :busy="roleBusy" :disabled="role === open.role">{{ t('Save role') }}</GwButton>
-              <GwButton :variant="open.disabled ? 'outline' : 'danger'" :busy="stateBusy" :disabled="isSelf && !open.disabled" @click="onToggleDisabled">
-                {{ open.disabled ? t('Turn on') : t('Turn off sign-in') }}
-              </GwButton>
+              <GwButton v-if="open.disabled" variant="outline" :busy="stateBusy" @click="onTurnOn">{{ t('Turn on') }}</GwButton>
+              <GwButton v-else-if="!confirmingOff" variant="danger" :disabled="isSelf" @click="onAskOff">{{ t('Turn off sign-in') }}</GwButton>
             </div>
             <p v-if="isSelf" class="muted">{{ t('This is you. You cannot turn off your own sign-in.') }}</p>
             <p v-if="personError" class="form-error" role="alert">{{ personError.message }} <span class="fix">{{ personError.fix }}</span></p>
             <p class="saved" role="status" aria-live="polite">{{ roleMsg }}</p>
           </form>
+
+          <div v-if="confirmingOff" class="confirm-off">
+            <p v-if="offImpactLoading" class="muted" role="status">{{ t('Checking what this affects.') }}</p>
+            <template v-else-if="offImpact">
+              <p v-if="offImpact.ownedKeys.length" class="callout">
+                {{ t('Owns {count}: {labels}. Their calls will start failing too.', { count: plural(offImpact.ownedKeys.length, 'access key'), labels: offImpact.ownedKeys.map((k) => k.label).join(', ') }) }}
+                <RouterLink class="card-link" :to="tokensLinkFor(open.id)">{{ t('Open Access keys') }}</RouterLink>
+              </p>
+              <p v-if="offImpact.heldKeys.length" class="callout">
+                {{ t('Holds {count} of their own. Those stop working too.', { count: plural(offImpact.heldKeys.length, 'access key') }) }}
+                <RouterLink class="card-link" :to="tokensLinkFor(open.id)">{{ t('Open Access keys') }}</RouterLink>
+              </p>
+              <p v-if="offImpact.alertRules.length" class="callout">
+                {{ t('Also listed as a recipient on {count}: {names}.', { count: plural(offImpact.alertRules.length, 'alert rule'), names: offImpact.alertRules.map((r) => r.name).join(', ') }) }}
+                <RouterLink class="card-link" to="/alerts">{{ t('Open Alerts') }}</RouterLink>
+              </p>
+              <p v-if="!offImpact.ownedKeys.length && !offImpact.heldKeys.length && !offImpact.alertRules.length" class="muted">{{ t('Nothing else depends on this person.') }}</p>
+            </template>
+            <p v-else-if="offImpactError" class="form-error" role="alert">{{ offImpactError.message }}</p>
+            <div class="form-actions">
+              <GwButton variant="danger" :busy="stateBusy" @click="onConfirmOff">{{ t('Yes, turn off "{name}"', { name: open.name }) }}</GwButton>
+              <GwButton variant="ghost" :disabled="stateBusy" @click="onCancelOff">{{ t('Keep it') }}</GwButton>
+            </div>
+          </div>
+
+          <div v-if="changeNotice" class="change-notice">
+            <p v-if="changeNotice.status === 'sent'" class="saved" role="status">{{ t('Emailed {name} what changed.', { name: open.name }) }}</p>
+            <template v-else>
+              <p v-if="changeNotice.status === 'failed'" class="form-error" role="alert">{{ t('The email did not go out. Send them this message yourself. The server log says why.') }}</p>
+              <p v-else>{{ t('Email is not set up, so send them this message yourself.') }}</p>
+              <p class="message-box">{{ changeNotice.message }}</p>
+              <div class="form-actions"><GwCopy :text="changeNotice.message" :label="t('Copy message')" /></div>
+            </template>
+          </div>
+
           <div v-if="!isSelf && !open.disabled && emailDelivery" class="form-actions resend">
             <GwButton variant="outline" :busy="resendBusy" @click="onResend">{{ t('Email the invite again') }}</GwButton>
-            <p class="saved" role="status" aria-live="polite">{{ resendMsg }}</p>
+            <p v-if="resendError" class="form-error" role="alert">{{ resendError.message }} <span class="fix">{{ resendError.fix }}</span></p>
+            <p v-else class="saved" role="status" aria-live="polite">{{ resendMsg }}</p>
           </div>
         </section>
 
@@ -342,6 +433,19 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
             </GwField>
             <p v-if="grantError" class="form-error" role="alert">{{ grantError.message }} <span class="fix">{{ grantError.fix }}</span></p>
             <p class="saved" role="status" aria-live="polite">{{ grantMsg }}</p>
+            <div v-if="grantNotice" class="grant-notice">
+              <p v-if="grantNotice.status === 'sent'" class="saved" role="status">{{ t('Emailed {name} what changed.', { name: open.name }) }}</p>
+              <template v-else>
+                <p v-if="grantNotice.status === 'failed'" class="form-error" role="alert">{{ t('The email did not go out. Send them this message yourself. The server log says why.') }}</p>
+                <p v-else>{{ t('Email is not set up, so send them this message yourself.') }}</p>
+                <p class="message-box">{{ grantNotice.message }}</p>
+                <div class="form-actions"><GwCopy :text="grantNotice.message" :label="t('Copy message')" /></div>
+              </template>
+            </div>
+            <p class="muted hint-line">
+              {{ t('Access keys they already made keep what they had. Revoke them if they should stop.') }}
+              <RouterLink class="card-link" :to="tokensLinkFor(open.id)">{{ t('Open their access keys') }}</RouterLink>
+            </p>
             <div class="form-actions"><GwButton variant="outline" type="submit" :busy="grantBusy">{{ t('Save') }}</GwButton></div>
           </form>
         </section>
@@ -357,4 +461,5 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
 .resend { margin-top: 12px; align-items: center; }
 .resend .saved { margin: 0; }
 .message-box { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); user-select: all; overflow-wrap: anywhere; }
+.confirm-off, .change-notice, .grant-notice { display: grid; gap: 8px; margin-top: 12px; }
 </style>

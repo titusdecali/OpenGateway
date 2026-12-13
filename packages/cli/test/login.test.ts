@@ -150,4 +150,12 @@ describe('gw logout and whoami', () => {
     expect(t.out() + t.err()).not.toContain('gws_SESSIONSECRET')
     expect(t.calls[0]!.headers.get('authorization')).toBe('Bearer gws_SESSIONSECRET')
   })
+
+  it('whoami names the admins from /me when the signed-in person has no grant', async () => {
+    const t = makeEnv({ 'GET /admin/api/me': json({ user: { email: 'a@example.com', role: 'viewer' }, grant: null, admins: [{ name: 'Jane', email: 'jane@example.com' }, { email: 'bo@example.com' }] }) })
+    signIn(t.env)
+    expect(await run(['whoami'], t.env)).toBe(0)
+    expect(t.out()).toContain('Grant:       none.')
+    expect(t.out()).toContain('Admins: Jane (jane@example.com), bo@example.com.')
+  })
 })

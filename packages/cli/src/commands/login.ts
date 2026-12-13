@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util'
 import { deleteConfig, loadConfig, saveConfig } from '../config.ts'
 import type { Env } from '../env.ts'
-import { admin, call, CliError, NetworkError, requireSession, UsageError } from '../http.ts'
+import { admin, askAnAdmin, call, CliError, NetworkError, requireSession, UsageError } from '../http.ts'
 
 export const LOGIN_HELP = `Usage: gw login --url <gateway url> [--no-browser] [--insecure-http]
 
@@ -129,7 +129,7 @@ export async function whoami(argv: string[], env: Env): Promise<void> {
     `Session ends: ${new Date(cfg.expiresAt).toISOString()}`,
     g
       ? `Grant:       namespaces ${(g.allowedNamespaces ?? []).join(', ') || 'none'}; tiers ${g.allowedTiers ? g.allowedTiers.join(', ') : 'all'}; tokens last up to ${g.maxTtlHours} hours`
-      : 'Grant:       none. Ask an admin for a token grant.',
+      : `Grant:       none. ${askAnAdmin(me.admins, 'Ask an admin for a token grant.')}`,
   ]
   env.stdout(lines.join('\n') + '\n')
 }

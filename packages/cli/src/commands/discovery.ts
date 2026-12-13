@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 import type { Env } from '../env.ts'
-import { admin, call, CliError, requireSession } from '../http.ts'
+import { admin, askAnAdmin, call, CliError, requireSession } from '../http.ts'
 import { table } from '../table.ts'
 
 export const MODELS_HELP = `Usage: gw models [--json]
@@ -30,7 +30,7 @@ async function discoveryToken(env: Env, namespaces?: string[]): Promise<{ token:
   const cfg = requireSession(env)
   const me = await admin(env, cfg, '/me')
   const g = me.grant
-  if (!g) throw new CliError('You have no token grant.', 'Ask an admin to set which namespaces you may use.')
+  if (!g) throw new CliError('You have no token grant.', askAnAdmin(me.admins, 'Ask an admin to set which namespaces you may use.'))
   const body: Record<string, unknown> = {
     label: 'gw cli discovery',
     allowedNamespaces: namespaces ?? g.allowedNamespaces,

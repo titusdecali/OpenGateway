@@ -6,7 +6,7 @@ import type { Deps } from '../pipeline'
 import { getSetting } from '../settings'
 import { firstTimes, measureEach, topBy, windowStart, type Scope } from '../spend'
 import { claim, type NewState } from './evaluate'
-import { money, scopeText } from './message'
+import { forReading, money, scopeText, utc } from './message'
 
 type UnusualDeps = Pick<Deps, 'db' | 'now' | 'email' | 'publicUrl'>
 type Kind = 'namespace' | 'actor'
@@ -141,12 +141,14 @@ async function buildEmail(deps: UnusualDeps, f: Found, limit: number, to: string
     topBy(deps.db, scope, 'namespace', f.hourStart, f.hourEnd, TOP_COUNT),
     topBy(deps.db, scope, 'actor_id', f.hourStart, f.hourEnd, TOP_COUNT),
   ])
-  const label = scopeText(f.kind, f.key)
-  const hour = `${new Date(f.hourStart).toISOString()} to ${new Date(f.hourEnd).toISOString()}`
+  // "app"/"caller", the same words every other alert email uses, not the raw "namespace"/"actor".
+  const label = forReading(scopeText(f.kind, f.key))
+  const hour = `${utc(f.hourStart)} to ${utc(f.hourEnd)}`
   const mean = stats(f.history).mean
-  const headline = `Spend for ${label} was ${money(f.value)} in the hour ${hour} (UTC). The usual for this hour of the week is ${money(mean)}. The limit used is ${money(limit)}.`
+  // The figures live in the facts box below, once, so the headline only says what happened.
+  const headline = `Spend for ${label} was unusual in the hour ${hour}.`
   const rowValue = (r: { spend: number; calls: number }) => `${money(r.spend)}, ${r.calls} ${r.calls === 1 ? 'call' : 'calls'}`
-  const sections = [{ title: 'Top namespaces', rows: namespaces }, { title: 'Top actors', rows: actors }]
+  const sections = [{ title: 'Top apps', rows: namespaces }, { title: 'Top callers', rows: actors }]
   let base: string | null = deps.publicUrl
   while (base && base.endsWith('/')) base = base.slice(0, -1)
   const url = base ? `${base}/admin/logs?from=${f.hourStart}&to=${f.hourEnd}&${f.kind}=${encodeURIComponent(f.key)}` : null

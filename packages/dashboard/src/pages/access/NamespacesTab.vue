@@ -58,11 +58,14 @@ function names(pattern: string, app: string): boolean {
   const prefix = pattern.slice(0, -2)
   return app === prefix || app.startsWith(prefix + '.')
 }
-/** The access keys, still usable, that were made for this app by name. */
+/** The access keys, still usable, that were made for this app by name. An expired key can never call
+ * again either, the same as a revoked one, so it does not count as still using the app. */
 const appKeys = computed(() => {
   const app = open.value?.name
   if (!app) return []
-  return (tokens.data.value?.items ?? []).filter((k) => k.revoked_at === null && k.allowed_namespaces.some((p) => names(p, app)))
+  const now = Date.now()
+  return (tokens.data.value?.items ?? []).filter((k) =>
+    k.revoked_at === null && (k.expires_at === null || k.expires_at > now) && k.allowed_namespaces.some((p) => names(p, app)))
 })
 const newKeyLink = computed(() => ({ path: '/access', query: { tab: 'tokens', new: '1', app: open.value?.name ?? '' } }))
 const callsLink = computed(() => ({ path: '/logs', query: { namespace: open.value?.name ?? '' } }))
@@ -126,7 +129,7 @@ function onRetry() { void list.reload() }
         </section>
         <section class="block danger-block" aria-labelledby="n-delete">
           <h3 id="n-delete">{{ t('Delete') }}</h3>
-          <p>{{ t('An app that a model choice setting, a rule, or an alert rule still names cannot be deleted. The gateway lists what to change first.') }}</p>
+          <p>{{ t('An app that a model choice setting, a rule, an alert rule, or a live access key still names cannot be deleted. The gateway lists what to change first.') }}</p>
           <div v-if="!askDelete" class="form-actions"><GwButton variant="danger" @click="onAskDelete">{{ t('Delete this app') }}</GwButton></div>
           <div v-else class="form-actions">
             <GwButton variant="danger" :busy="deleteBusy" @click="onDelete">{{ t('Yes, delete {name}', { name: open.name }) }}</GwButton>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { api } from '../api'
 import GwShell from '../components/GwShell.vue'
 import { session } from '../session'
 import { accessTabsFor, pickTab } from '../tabs'
@@ -22,6 +23,14 @@ const role = computed(() => session.state?.user?.role ?? 'viewer')
 const userId = computed(() => session.state?.user?.id ?? '')
 const tabs = computed(() => accessTabsFor(role.value).filter((tb) => tb.id !== 'keys'))
 const tab = computed(() => pickTab(tabs.value, route.query.tab))
+
+// A role with no tab here (a viewer) gets told who can help, the way Alerts.vue already names admins.
+const admins = ref<{ name: string; email: string }[]>([])
+onMounted(async () => {
+  if (tabs.value.length > 0) return
+  try { admins.value = (await api<{ admins?: { name: string; email: string }[] }>('/me')).admins ?? [] } catch { /* the sentence then names no one */ }
+})
+const adminsText = computed(() => admins.value.map((a) => (a.name ? `${a.name} (${a.email})` : a.email)).join(', '))
 
 // Provider keys moved to the Models page. An old link or bookmark still lands on them.
 watch(() => route.query.tab, (asked) => {
@@ -44,7 +53,9 @@ function onTab(id: string) {
         </div>
       </header>
 
-      <p v-if="tabs.length === 0" class="notice" role="status">{{ t('Your role cannot open this page. Ask an admin for the engineer role.') }}</p>
+      <p v-if="tabs.length === 0" class="notice" role="status">
+        {{ adminsText ? t('Your role cannot open this page. Ask an admin for the engineer role. Admins: {names}.', { names: adminsText }) : t('Your role cannot open this page. Ask an admin for the engineer role.') }}
+      </p>
       <template v-else>
         <div v-if="tabs.length > 1" class="tabs" role="tablist" :aria-label="t('Access')">
           <button

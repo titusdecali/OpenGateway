@@ -41,6 +41,13 @@ describe('gw models', () => {
     expect(t.err()).toContain('grant')
   })
 
+  it('names the admins from /me in the no-grant message, so a person with no directory handy is not stuck', async () => {
+    const t = makeEnv({ 'GET /admin/api/me': json({ user: { email: 'a@example.com' }, grant: null, admins: [{ name: 'Jane', email: 'jane@example.com' }] }) })
+    signIn(t.env)
+    expect(await run(['models'], t.env)).toBe(1)
+    expect(t.err()).toContain('Jane (jane@example.com)')
+  })
+
   it('prints the gateway error for a refused call', async () => {
     const err = { error: { code: 'token_invalid', message: 'No valid gateway token.', fix: 'Send a token.' } }
     const t = makeEnv({ 'GET /admin/api/me': me, 'POST /admin/api/tokens/mine': tmpToken, 'GET /v1/models': json(err, 401) })

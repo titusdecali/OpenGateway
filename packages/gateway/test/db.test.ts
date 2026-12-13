@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { openSqlite } from '../src/db/open'
 import { forDialect, migrate, MIGRATION_LOCK_KEY } from '../src/db/migrate'
+import { MIGRATIONS } from '../src/db/migrations'
 import { sql } from 'kysely'
 import { makeTestDb, model, TEST_PG_URL } from './helpers'
 
@@ -26,6 +27,25 @@ test.skipIf(!TEST_PG_URL)('postgres: migrate is safe to run twice and integer co
     .toEqual([{ name: 'billing.x', created_at: createdAt, log_text: 0, text_retention_days: null }])
   const free = await db.selectFrom('catalog_models').select(['id', 'is_free', 'input_price']).where('is_free', '=', 1).execute()
   expect(free).toEqual([{ id: 'openrouter/x/free', is_free: 1, input_price: 0.25 }])
+})
+
+test('migration 0009 backfills last_signin_at for users who already existed, from created_at', async () => {
+  const db = openSqlite(':memory:')
+  const before0009 = MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === '0009_last_signin'))
+  await migrate(db, 'sqlite', before0009)
+  const createdAt = 1_700_000_000_000
+  await db.insertInto('users').values({ id: 'old1', email: 'old1@example.com', name: 'Old', role: 'admin', created_at: createdAt, disabled_at: null, password_hash: null } as never).execute()
+  await migrate(db, 'sqlite') // applies 0009 onward
+  const row = await db.selectFrom('users').select('last_signin_at').where('id', '=', 'old1').executeTakeFirstOrThrow()
+  expect(row.last_signin_at).toBe(createdAt)
+})
+
+test('migration 0010 adds indexes on gateway_tokens for the impact lookup', async () => {
+  const db = openSqlite(':memory:')
+  await migrate(db, 'sqlite')
+  const names = (await sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'gateway_tokens'`.execute(db)).rows.map((r) => r.name)
+  expect(names).toContain('gateway_tokens_owner')
+  expect(names).toContain('gateway_tokens_actor')
 })
 
 test('forDialect maps column types for postgres only', () => {

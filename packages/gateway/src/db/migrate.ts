@@ -19,9 +19,9 @@ export const MIGRATION_LOCK_KEY = 7_419_203_564
  * lock (released at commit), then checks again whether the migration is done. A second gateway that
  * starts at the same time waits, finds the migration done, and skips it.
  */
-export async function migrate(db: Db, dialect: Dialect): Promise<number> {
+export async function migrate(db: Db, dialect: Dialect, migrations: typeof MIGRATIONS = MIGRATIONS): Promise<number> {
   let count = 0
-  for (const m of MIGRATIONS) {
+  for (const m of migrations) {
     const ran = await db.transaction().execute(async (trx) => {
       if (dialect === 'postgres') await sql`SELECT pg_advisory_xact_lock(${sql.lit(MIGRATION_LOCK_KEY)})`.execute(trx)
       await sql.raw(forDialect('CREATE TABLE IF NOT EXISTS _migrations (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)', dialect)).execute(trx)

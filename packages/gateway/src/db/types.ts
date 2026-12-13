@@ -7,13 +7,18 @@ export type ModelStatus = 'pending' | 'active' | 'retired'
 export type KeyStatus = 'active' | 'draining' | 'retired'
 export type CallStatus = 'ok' | 'rejected' | 'failed' | 'aborted'
 
-export interface UserRow { id: string; email: string; name: string; role: Role; created_at: number; disabled_at: number | null; password_hash: string | null }
+export interface UserRow {
+  id: string; email: string; name: string; role: Role; created_at: number; disabled_at: number | null; password_hash: string | null
+  // Set on every successful sign-in. Null means the person has never signed in.
+  last_signin_at: number | null
+}
 export interface InstanceRow { id: number; created_at: number; master_key: string | null }
 
 export interface SessionRow { id_hash: string; user_id: string; created_at: number; expires_at: number }
 export interface LoginCodeRow {
   code_hash: string; email: string
-  purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try' | 'cli_start'
+  // invite_resend: a marker row that caps "email the invite again" to once a minute per person.
+  purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try' | 'cli_start' | 'invite_resend'
   data: string | null; created_at: number; expires_at: number; used_at: number | null
 }
 export interface LocalUsageRow {

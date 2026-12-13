@@ -44,6 +44,7 @@ const ROUTES: Route[] = [
   ['post', '/users', { email: 'new@example.com', name: 'New', role: 'viewer' }, 'admin'],
   ['patch', '/users/v1', { name: 'V One' }, 'admin'],
   ['get', '/users/e1/grant', undefined, 'admin'],
+  ['get', '/users/e1/impact', undefined, 'admin'],
   ['put', '/users/e1/grant', { allowedNamespaces: ['billing.*'], allowedTiers: null, maxTtlHours: 24 }, 'admin'],
   ['get', '/tokens', undefined, 'engineer'],
   ['post', '/tokens', { label: 't', actorType: 'human', actorId: 'u1', allowedNamespaces: ['*'] }, 'admin'],
@@ -250,8 +251,8 @@ test('namespace patch changes the text settings', async () => {
   expect(await code(await as.admin.patch('/namespaces/nope', { log_text: true }))).toBe('not_found')
 })
 
-test('namespace delete is refused while tier settings, rules, or alert rules name it, and the message lists them', async () => {
-  const { deps, as } = await setup()
+test('namespace delete is refused while tier settings, rules, alert rules, or a live access key name it, and the message lists them', async () => {
+  const { deps, as, seeded } = await setup()
   const name = 'billing.invoice-summary'
   const now = deps.now()
   await deps.db.insertInto('tier_settings').values({ namespace: name, tier: 'cheapest', pinned_model: null, fallback_models: null, updated_at: now }).execute()
@@ -266,12 +267,39 @@ test('namespace delete is refused while tier settings, rules, or alert rules nam
   expect(message).toContain('tier settings')
   expect(message).toContain('No cards')
   expect(message).toContain('Spend watch')
+  // seed() makes a token allowed for "billing.*", which covers this namespace.
+  expect(message).toContain('access keys')
+  expect(message).toContain('laptop')
   expect(await deps.db.selectFrom('namespaces').selectAll().execute()).toHaveLength(1)
   await deps.db.deleteFrom('tier_settings').execute()
   await deps.db.deleteFrom('rules').execute()
   await deps.db.deleteFrom('alert_rules').execute()
+  // The token still names it: deleting is refused until it too is revoked.
+  expect((await as.admin.del(`/namespaces/${name}`)).status).toBe(409)
+  await as.admin.post(`/tokens/${seeded.tokenId}/revoke`)
   expect((await as.admin.del(`/namespaces/${name}`)).status).toBe(200)
   expect(await deps.db.selectFrom('namespaces').selectAll().execute()).toEqual([])
+})
+
+test('namespace delete ignores a key that only allows "*" (every app), a revoked key, and one for an unrelated app', async () => {
+  const { deps, as, seeded } = await setup()
+  const name = 'billing.invoice-summary'
+  await as.admin.post(`/tokens/${seeded.tokenId}/revoke`) // seed()'s own "laptop" token also names it; take it out of the way first
+  await createToken(deps.db, { label: 'admin-all', actorType: 'human', actorId: 'u1', allowedNamespaces: ['*'] }, deps.now())
+  await createToken(deps.db, { label: 'elsewhere', actorType: 'human', actorId: 'u1', allowedNamespaces: ['support'] }, deps.now())
+  const named = await createToken(deps.db, { label: 'named', actorType: 'human', actorId: 'u1', allowedNamespaces: [name] }, deps.now())
+  await deps.db.updateTable('gateway_tokens').set({ revoked_at: deps.now() }).where('id', '=', named.id).execute()
+  expect((await as.admin.del(`/namespaces/${name}`)).status).toBe(200)
+})
+
+test('namespace delete ignores an expired (but never revoked) key, the same as a revoked one', async () => {
+  const { deps, as, seeded } = await setup()
+  const name = 'billing.invoice-summary'
+  await as.admin.post(`/tokens/${seeded.tokenId}/revoke`) // take seed()'s own token out of the way first
+  const expired = await createToken(deps.db, { label: 'expired-key', actorType: 'human', actorId: 'u1', allowedNamespaces: [name], expiresAt: deps.now() + 1000 }, deps.now())
+  // Authenticate() refuses an expired key exactly like a revoked one: it can never call again either.
+  await deps.db.updateTable('gateway_tokens').set({ expires_at: deps.now() - 1 }).where('id', '=', expired.id).execute()
+  expect((await as.admin.del(`/namespaces/${name}`)).status).toBe(200)
 })
 
 // ---------------------------------------------------------------- users and grants
@@ -326,7 +354,7 @@ test('an admin can email the invite again, but not to a person who is turned off
   const mail = withEmail(deps)
   deps.emailFrom = 'gateway@example.com'
   const made = await json(await as.admin.post('/users', { email: 'again@example.com', name: 'Again', role: 'viewer' }))
-  expect(await json(await as.admin.post(`/users/${made.id}/invite`, {}))).toEqual({ invite: 'sent' })
+  expect(await json(await as.admin.post(`/users/${made.id}/invite`, {}))).toMatchObject({ invite: 'sent' })
   expect(mail.sent.filter((m) => m.to.includes('again@example.com'))).toHaveLength(2)
   expect((await as.engineer.post(`/users/${made.id}/invite`, {})).status).toBe(403)
   expect(await code(await as.admin.post('/users/nope/invite', {}))).toBe('not_found')
@@ -361,7 +389,7 @@ test('a disabled user loses access', async () => {
 test('grant: set, replace, and validate', async () => {
   const { deps, as } = await setup()
   const ok = await as.admin.put('/users/e1/grant', { allowedNamespaces: ['billing.*'], allowedTiers: ['cheapest'], maxTtlHours: 48 })
-  expect(await json(ok)).toEqual({ userId: 'e1', allowedNamespaces: ['billing.*'], allowedTiers: ['cheapest'], maxTtlHours: 48 })
+  expect(await json(ok)).toMatchObject({ userId: 'e1', allowedNamespaces: ['billing.*'], allowedTiers: ['cheapest'], maxTtlHours: 48 })
   await as.admin.put('/users/e1/grant', { allowedNamespaces: ['*'], allowedTiers: null, maxTtlHours: 24 })
   const rows = await deps.db.selectFrom('user_grants').selectAll().execute()
   expect(rows).toHaveLength(1)
@@ -583,4 +611,215 @@ test('a key can be added for a provider the gateway was started with, such as th
   const res = await as.admin.post('/keys', { provider: 'fake', label: 'local', secret: 'fake-key-for-local-testing' })
   expect(res.status).toBe(201)
   expect(await code(await as.admin.post('/keys', { provider: 'nope', label: 'x', secret: 'sk-unknown-0000' }))).toBe('invalid_input')
+})
+
+// ---------------------------------------------------------------- flow-audit-2026-12-13: people tell people
+
+test('making an agent key emails its owner, unless the owner made it themselves or is turned off', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  const res = await as.admin.post('/tokens', { label: 'support-bot', actorType: 'agent', actorId: 'support-bot', ownerId: 'e1', allowedNamespaces: ['billing.*'] })
+  expect(await json(res)).toMatchObject({ notice: 'sent', message: expect.stringContaining('billing.*') })
+  const toE1 = mail.sent.filter((m) => m.to.includes('e1@example.com'))
+  expect(toE1).toHaveLength(1)
+  expect(toE1[0]).toMatchObject({ from: 'gateway@example.com', subject: '[AI Gateway] Ada made an access key you own' })
+  expect(toE1[0]!.text).toContain('support-bot')
+  expect(toE1[0]!.text).toContain('billing.*')
+
+  mail.sent.length = 0
+  await as.admin.post('/tokens', { label: 'self-bot', actorType: 'agent', actorId: 'self-bot', ownerId: 'u1', allowedNamespaces: ['*'] })
+  expect(mail.sent).toHaveLength(0)
+
+  // The owner is turned off: never emailed, except the "you were turned off" notice itself.
+  mail.sent.length = 0
+  await as.admin.patch('/users/e1', { disabled: true })
+  mail.sent.length = 0
+  const offRes = await as.admin.post('/tokens', { label: 'another-bot', actorType: 'agent', actorId: 'another-bot', ownerId: 'e1', allowedNamespaces: ['billing.*'] })
+  expect((await json(offRes)).notice).toBeUndefined()
+  expect(mail.sent).toHaveLength(0)
+})
+
+test('revoking a key that is not the revoker\'s own emails whoever held or owned it, once', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  const theirs = await createToken(deps.db, { label: 'e1-laptop', actorType: 'human', actorId: 'e1', allowedNamespaces: ['a'] }, deps.now())
+  const res = await as.admin.post(`/tokens/${theirs.id}/revoke`)
+  expect(await json(res)).toMatchObject({ notice: 'sent', message: expect.stringContaining('e1-laptop') })
+  const toE1 = mail.sent.filter((m) => m.to.includes('e1@example.com'))
+  expect(toE1).toHaveLength(1)
+  expect(toE1[0]!.text).toContain('e1-laptop')
+
+  // Revoking your own key tells nobody.
+  mail.sent.length = 0
+  const mine = await createToken(deps.db, { label: 'ada-own', actorType: 'human', actorId: 'u1', allowedNamespaces: ['a'] }, deps.now())
+  await as.admin.post(`/tokens/${mine.id}/revoke`)
+  expect(mail.sent).toHaveLength(0)
+
+  // Revoking an already-revoked key tells nobody again.
+  mail.sent.length = 0
+  await as.admin.post(`/tokens/${theirs.id}/revoke`)
+  expect(mail.sent).toHaveLength(0)
+})
+
+test('two concurrent revokes of the same key email the holder once, not twice', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  const theirs = await createToken(deps.db, { label: 'e1-laptop', actorType: 'human', actorId: 'e1', allowedNamespaces: ['a'] }, deps.now())
+  await Promise.all([as.admin.post(`/tokens/${theirs.id}/revoke`), as.admin.post(`/tokens/${theirs.id}/revoke`)])
+  expect(mail.sent.filter((m) => m.to.includes('e1@example.com'))).toHaveLength(1)
+})
+
+test('two turn-offs of the same person at once email them once', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  const [a, b] = await Promise.all([as.admin.patch('/users/e1', { disabled: true }), as.admin.patch('/users/e1', { disabled: true })])
+  const row = await deps.db.selectFrom('users').select('disabled_at').where('id', '=', 'e1').executeTakeFirstOrThrow()
+  expect(row.disabled_at).not.toBeNull()
+  expect(mail.sent.filter((m) => m.to.includes('e1@example.com'))).toHaveLength(1)
+  // Whichever runs second either sees them already off (no change, no email) or loses the guarded write (409).
+  expect([a.status, b.status].every((st) => st === 200 || st === 409)).toBe(true)
+})
+
+test('revoking a key held by, or owned by, a turned-off person tells nobody', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  await as.admin.patch('/users/e1', { disabled: true })
+  mail.sent.length = 0
+  const theirs = await createToken(deps.db, { label: 'e1-laptop', actorType: 'human', actorId: 'e1', allowedNamespaces: ['a'] }, deps.now())
+  const res = await as.admin.post(`/tokens/${theirs.id}/revoke`)
+  expect((await json(res)).notice).toBeUndefined()
+  expect(mail.sent).toHaveLength(0)
+})
+
+test('setting or changing an engineer\'s grant emails them, unless the save is silent, unchanged, or the person is turned off', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  const res = await as.admin.put('/users/e1/grant', { allowedNamespaces: ['billing.*'], allowedTiers: ['cheapest'], maxTtlHours: 24 })
+  expect(await json(res)).toMatchObject({ notice: 'sent', message: expect.stringContaining('billing.*') })
+  const toE1 = mail.sent.filter((m) => m.to.includes('e1@example.com'))
+  expect(toE1).toHaveLength(1)
+  expect(toE1[0]!.text).toContain('billing.*')
+
+  mail.sent.length = 0
+  await as.admin.put('/users/e1/grant?silent=1', { allowedNamespaces: ['*'], allowedTiers: null, maxTtlHours: 720 })
+  expect(mail.sent).toHaveLength(0)
+
+  // Saving the exact same grant again (a double-click, a resubmitted form) is not news.
+  mail.sent.length = 0
+  await as.admin.put('/users/e1/grant', { allowedNamespaces: ['*'], allowedTiers: null, maxTtlHours: 720 })
+  expect(mail.sent).toHaveLength(0)
+  // Same apps, different order: still the same grant.
+  await as.admin.put('/users/e1/grant', { allowedNamespaces: ['billing.*', 'support'], allowedTiers: null, maxTtlHours: 720 })
+  mail.sent.length = 0
+  await as.admin.put('/users/e1/grant', { allowedNamespaces: ['support', 'billing.*'], allowedTiers: null, maxTtlHours: 720 })
+  expect(mail.sent).toHaveLength(0)
+
+  // The person is turned off: never emailed, except the "you were turned off" notice itself.
+  await as.admin.patch('/users/e1', { disabled: true })
+  mail.sent.length = 0
+  const offRes = await as.admin.put('/users/e1/grant', { allowedNamespaces: ['*'], allowedTiers: ['smartest'], maxTtlHours: 24 })
+  expect((await json(offRes)).notice).toBeUndefined()
+  expect(mail.sent).toHaveLength(0)
+})
+
+test('turning a person off or on, or changing their role, emails them what changed and who did it; editing yourself emails nobody', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+
+  await as.admin.patch('/users/e1', { disabled: true })
+  expect(mail.sent.filter((m) => m.to.includes('e1@example.com'))[0]!.text).toContain('Ada turned off your sign-in')
+
+  mail.sent.length = 0
+  await as.admin.patch('/users/e1', { disabled: false })
+  expect(mail.sent.filter((m) => m.to.includes('e1@example.com'))[0]!.text).toContain('turned your sign-in back on')
+
+  mail.sent.length = 0
+  await as.admin.patch('/users/e1', { role: 'viewer' })
+  expect(mail.sent.filter((m) => m.to.includes('e1@example.com'))[0]!.text).toContain('changed your role to viewer')
+
+  mail.sent.length = 0
+  await as.admin.patch('/users/u1', { name: 'Ada 2' })
+  expect(mail.sent).toHaveLength(0)
+})
+
+test('changing the role of someone already turned off emails nobody: only the turn-off notice itself reaches a disabled person', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  await as.admin.patch('/users/e1', { disabled: true })
+  mail.sent.length = 0
+  const res = await as.admin.patch('/users/e1', { role: 'viewer' })
+  expect((await json(res)).notice).toBeUndefined()
+  expect(mail.sent).toHaveLength(0)
+})
+
+test('with no email service, the patch answer carries the plain message to copy and send yourself', async () => {
+  const { deps, as } = await setup()
+  deps.email = null
+  const body = await json(await as.admin.patch('/users/e1', { disabled: true }))
+  expect(body.notice).toBe('off')
+  expect(body.message).toContain('turned off your sign-in')
+})
+
+test('an invite\'s link is role-aware (lands on Access for an engineer, Overview otherwise), and an optional note is added', () => {
+  const engineer = inviteEmail('Ada', 'engineer', 'x@example.com', 'https://gw.example.com/admin', 'Check the billing app first.')
+  expect(engineer.text).toContain('https://gw.example.com/admin/access')
+  expect(engineer.text).toContain('Check the billing app first.')
+  const viewer = inviteEmail('Ada', 'viewer', 'x@example.com', 'https://gw.example.com/admin')
+  expect(viewer.text).toContain('https://gw.example.com/admin/overview')
+  expect(viewer.text).not.toContain('Note from Ada')
+})
+
+test('a note on Add a person reaches the invite email', async () => {
+  const { deps, as } = await setup()
+  const mail = withEmail(deps)
+  deps.emailFrom = 'gateway@example.com'
+  await as.admin.post('/users', { email: 'noted@example.com', name: 'Noted', role: 'viewer', note: 'Please check our Q4 numbers.' })
+  const sent = mail.sent.filter((m) => m.to.includes('noted@example.com'))
+  expect(sent[0]!.text).toContain('Please check our Q4 numbers.')
+})
+
+test('GET /users/:id/impact lists apps keys they own, keys they hold, and alert rules that still name them', async () => {
+  const { deps, as } = await setup()
+  const owned = await createToken(deps.db, { label: 'owned-bot', actorType: 'agent', actorId: 'owned-bot', ownerId: 'e1', allowedNamespaces: ['a'] }, deps.now())
+  const held = await createToken(deps.db, { label: 'e1-own', actorType: 'human', actorId: 'e1', allowedNamespaces: ['a'] }, deps.now())
+  const revokedOwned = await createToken(deps.db, { label: 'gone-bot', actorType: 'agent', actorId: 'gone-bot', ownerId: 'e1', allowedNamespaces: ['a'] }, deps.now())
+  await deps.db.updateTable('gateway_tokens').set({ revoked_at: deps.now() }).where('id', '=', revokedOwned.id).execute()
+  await deps.db.insertInto('alert_rules').values({
+    id: 'ar1', name: 'Watch e1', kind: 'alert', scope_type: 'all', scope_value: null, metric: 'spend', time_window: 'day',
+    threshold: 5, recipients: JSON.stringify(['e1@example.com', 'other@example.com']), notify_owner: 0, enabled: 1, created_at: deps.now(),
+  }).execute()
+  const res = await json(await as.admin.get('/users/e1/impact'))
+  expect(res).toEqual({
+    ownedKeys: [{ id: owned.id, label: 'owned-bot' }],
+    heldKeys: [{ id: held.id, label: 'e1-own' }],
+    alertRules: [{ id: 'ar1', name: 'Watch e1' }],
+  })
+  expect(await code(await as.admin.get('/users/nope/impact'))).toBe('not_found')
+})
+
+test('a user\'s last sign-in time is null until they sign in, then is set', async () => {
+  const { deps, as } = await setup()
+  await addUser(deps, 'e2', 'engineer') // added, but never signed in: setup() only signs in e1, v1 and the admin
+  const before = (await json(await as.admin.get('/users'))).items.find((u: any) => u.email === 'e2@example.com')
+  expect(before.lastSignInAt).toBeNull()
+  await signedIn(deps, 'e2@example.com')
+  const after = (await json(await as.admin.get('/users'))).items.find((u: any) => u.email === 'e2@example.com')
+  expect(after.lastSignInAt).toBe(deps.now())
+})
+
+test('email the invite again is limited to once a minute per person', async () => {
+  const { as, advance } = await setup()
+  const made = await json(await as.admin.post('/users', { email: 'limited@example.com', name: 'Limited', role: 'viewer' }))
+  expect(await json(await as.admin.post(`/users/${made.id}/invite`, {}))).toMatchObject({ invite: 'sent' })
+  expect(await code(await as.admin.post(`/users/${made.id}/invite`, {}))).toBe('rate_limited')
+  advance(60_000)
+  expect(await json(await as.admin.post(`/users/${made.id}/invite`, {}))).toMatchObject({ invite: 'sent' })
 })

@@ -150,4 +150,27 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `CREATE TABLE site_secrets (id TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, wrapped_key TEXT NOT NULL, last4 TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
     ],
   },
+  {
+    id: '0009_last_signin',
+    statements: [
+      // Set on every successful sign-in (password, email code, single sign-on, the first admin's
+      // setup claim, and a CLI sign-in). Null means the person has never signed in, so the People
+      // list can show that state instead of leaving it to be noticed only when the person complains.
+      `ALTER TABLE users ADD COLUMN last_signin_at INTEGER`,
+      // Backfill: without this, every person who already existed on an install that runs this
+      // migration shows "Never signed in" until their next sign-in, including the admin running it -
+      // the exact false state this column exists to stop. created_at is the best signal this
+      // migration has for "has used this gateway before"; it is replaced the moment they next sign in.
+      `UPDATE users SET last_signin_at = created_at WHERE last_signin_at IS NULL`,
+    ],
+  },
+  {
+    id: '0010_gateway_tokens_indexes',
+    statements: [
+      // GET /users/:id/impact runs these two lookups on every "turn this person off" click. gateway_tokens
+      // rows are never deleted (only revoked_at is set), so the table only grows over the gateway's life.
+      `CREATE INDEX gateway_tokens_owner ON gateway_tokens (owner_id)`,
+      `CREATE INDEX gateway_tokens_actor ON gateway_tokens (actor_type, actor_id)`,
+    ],
+  },
 ]

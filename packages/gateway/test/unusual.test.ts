@@ -68,13 +68,13 @@ describe('evaluateUnusual', () => {
     await spend(deps, inHour(0), 20)
     expect(await evaluateUnusual(deps, FROM)).toEqual({ alerts: 2, emails: 2 })
     expect(mail.sent.map((m) => m.subject).sort()).toEqual([
-      '[AI Gateway] Unusual spend: actor bot-a',
-      '[AI Gateway] Unusual spend: namespace billing.invoices',
+      '[AI Gateway] Unusual spend: app billing.invoices',
+      '[AI Gateway] Unusual spend: caller bot-a',
     ])
-    const m = mail.sent.find((x) => x.subject.endsWith('namespace billing.invoices'))!
+    const m = mail.sent.find((x) => x.subject.endsWith('app billing.invoices'))!
     expect(m.from).toBe(FROM)
     expect(m.to).toEqual(['ada@example.com'])
-    for (const part of ['2023-11-14T21:00:00.000Z', '$20.00', '$1.00', 'billing.invoices', 'bot-a']) expect(m.text).toContain(part)
+    for (const part of ['Tue 2023-11-14 21:00 UTC', '$20.00', '$1.00', 'billing.invoices', 'bot-a']) expect(m.text).toContain(part)
     expect(m.text).toContain(`https://gw.example.com/admin/logs?from=${CHECKED_START}&to=${CHECKED_END}&namespace=billing.invoices`)
     const ev = await events(deps)
     expect(ev).toHaveLength(2)
@@ -122,8 +122,8 @@ describe('evaluateUnusual', () => {
     await history(deps, [1, 1, 1, 1], { owner_id: 'u2' })
     await spend(deps, inHour(0), 20, { owner_id: 'u2' })
     await evaluateUnusual(deps, FROM)
-    const actor = mail.sent.find((x) => x.subject.endsWith('actor bot-a'))!
-    const ns = mail.sent.find((x) => x.subject.endsWith('namespace billing.invoices'))!
+    const actor = mail.sent.find((x) => x.subject.endsWith('caller bot-a'))!
+    const ns = mail.sent.find((x) => x.subject.endsWith('app billing.invoices'))!
     expect([...actor.to].sort()).toEqual(['ada@example.com', 'bob@example.com'])
     expect(ns.to).toEqual(['ada@example.com'])
   })
@@ -177,7 +177,7 @@ describe('evaluateUnusual', () => {
     await history(deps, [1, 1, 1, 1])
     await spend(deps, inHour(0), 20)
     await evaluateUnusual(deps, FROM)
-    const ns = mail.sent.find((x) => x.subject.endsWith('namespace billing.invoices'))!
+    const ns = mail.sent.find((x) => x.subject.endsWith('app billing.invoices'))!
     expect(ns.to).toEqual(['ada@example.com'])
   })
 

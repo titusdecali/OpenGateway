@@ -109,5 +109,8 @@ export async function pollCliLogin(deps: LoginDeps, deviceCode: string): Promise
   if (!user || user.disabled_at !== null) return { state: 'expired' }
   const session = await createSession(deps, user.id, HEADER_SESSION_PREFIX)
   await deps.db.updateTable('cli_logins').set({ session_hash: session.hash }).where('code_hash', '=', hash).execute()
+  // This is a real sign-in, the same as startSession's (which this does not go through: the CLI's
+  // session is bound to a device code, not a browser cookie).
+  await deps.db.updateTable('users').set({ last_signin_at: deps.now() }).where('id', '=', user.id).execute()
   return { state: 'ok', session: session.value, expiresAt: session.expiresAt, user }
 }

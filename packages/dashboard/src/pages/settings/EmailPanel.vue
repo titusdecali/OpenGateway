@@ -186,6 +186,7 @@ async function onRemove() {
     </div>
     <div v-if="confirmingRemove" class="confirm">
       <p>{{ t('Alert emails and sign-in codes stop going out. Alerts still show on the Alerts page.') }}</p>
+      <p>{{ t('People without single sign-on will then need you to read their code from the server log and tell them, every time they sign in.') }}</p>
       <div class="actions">
         <GwButton variant="danger" :busy="busy" @click="onRemove">{{ t('Yes, remove the email service') }}</GwButton>
         <GwButton variant="ghost" :disabled="busy" @click="onKeep">{{ t('Keep it') }}</GwButton>

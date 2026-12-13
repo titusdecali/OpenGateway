@@ -10,8 +10,9 @@ import GwKeyReveal from '../../components/GwKeyReveal.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import { session } from '../../session'
-import { APP_NAME, buildTokenRequest, expiryOptions, namespaceListText, tokenExample, parseList, type TokenContext, type TokenForm } from '../../token-form'
+import { APP_NAME, buildTokenRequest, expiryOptions, namespaceListText, pickExampleNamespace, parseList, type TokenContext, type TokenForm } from '../../token-form'
 import { TIER_NOTE, tierName } from '../../models-logic'
+import { snippets, type SnippetLang } from '../setup/snippets'
 
 // The "New access key" form, and what follows it.
 // 1. The form. A small picture first shows the idea: one key per part of a product, each with its own
@@ -56,7 +57,22 @@ const errors = ref<Record<string, string | undefined>>({})
 const apiError = ref<ApiError | null>(null)
 const busy = ref(false)
 // The one place the token value lives. Set after the gateway answers, cleared when the panel closes.
-const created = ref<{ token: string; example: string; label: string; actorId: string; expiresAt: number | null; oneApp: boolean; allowedTiers: string[] | null } | null>(null)
+const created = ref<{
+  token: string; namespaces: string[]; label: string; actorId: string; expiresAt: number | null; oneApp: boolean; allowedTiers: string[] | null
+  /** Set only for an agent key whose owner is someone else: whether they were emailed, or the message to send them yourself. */
+  ownerNotice: { status: 'sent' | 'failed' | 'off'; message: string } | null
+  ownerName: string
+} | null>(null)
+// The same language picker StepApp.vue shows for an app's own key, so this reveal is not stuck on the raw envelope call.
+const lang = ref<SnippetLang>('openai')
+const LANGS = computed<{ id: SnippetLang; label: string }[]>(() => [
+  { id: 'openai', label: 'curl' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'curl', label: t('Gateway format') },
+])
+const exampleNamespace = computed(() => (created.value ? pickExampleNamespace(created.value.namespaces, props.knownNamespaces) : ''))
+const code = computed(() => (created.value
+  ? snippets(lang.value, { origin: location.origin, token: created.value.token, namespace: exampleNamespace.value, tier: created.value.allowedTiers?.[0] ?? 'fast-cheap' })
+  : ''))
+function onLang(id: SnippetLang) { lang.value = id }
 
 watch(() => props.open, (open) => { if (open) reset() })
 
@@ -65,6 +81,7 @@ function reset() {
   errors.value = {}
   apiError.value = null
   created.value = null
+  lang.value = 'openai'
   onNewAppCancel()
 }
 
@@ -173,11 +190,13 @@ async function onSubmit() {
   busy.value = true
   apiError.value = null
   try {
-    const made = await api<NewGatewayToken>(r.path, { body: r.body })
+    const made = await api<NewGatewayToken & { notice?: 'sent' | 'failed' | 'off'; message?: string }>(r.path, { body: r.body })
     created.value = {
       token: made.token, label: made.label, actorId: made.actor_id, expiresAt: made.expires_at, allowedTiers: made.allowed_tiers,
       oneApp: made.allowed_namespaces.length === 1 && !made.allowed_namespaces[0]!.includes('*'),
-      example: tokenExample({ origin: location.origin, token: made.token, namespaces: made.allowed_namespaces, known: props.knownNamespaces, tiers: made.allowed_tiers }),
+      namespaces: made.allowed_namespaces,
+      ownerNotice: made.notice ? { status: made.notice, message: made.message ?? '' } : null,
+      ownerName: props.users.find((u) => u.id === form.value.ownerId)?.name ?? '',
     }
     emit('created')
   } catch (e) {
@@ -203,10 +222,24 @@ function onClose() {
     <div v-if="created" class="reveal">
       <GwKeyReveal :token="created.token" :title="created.label" :expires-at="created.expiresAt" :one-app="created.oneApp" :allowed-tiers="created.allowedTiers" />
       <p v-if="isAdmin"><RouterLink class="card-link" :to="madeLimitLink">{{ t('Set a spending limit for this key') }}</RouterLink></p>
+      <div v-if="created.ownerNotice" class="owner-notice">
+        <p v-if="created.ownerNotice.status === 'sent'" class="saved" role="status">{{ t('Emailed {name} that they own this key.', { name: created.ownerName }) }}</p>
+        <template v-else>
+          <p v-if="created.ownerNotice.status === 'failed'" class="form-error" role="alert">{{ t('The email did not go out. Send {name} this message yourself. The server log says why.', { name: created.ownerName }) }}</p>
+          <p v-else>{{ t('Email is not set up, so send {name} this message yourself.', { name: created.ownerName }) }}</p>
+          <p class="message-box">{{ created.ownerNotice.message }}</p>
+          <div class="form-actions"><GwCopy :text="created.ownerNotice.message" :label="t('Copy message')" /></div>
+        </template>
+      </div>
       <div>
-        <p class="muted example-label">{{ t('Try it. This call runs as pasted.') }}</p>
-        <pre class="code-block" tabindex="0" :aria-label="t('A curl call that uses the new access key')">{{ created.example }}</pre>
-        <div class="form-actions"><GwCopy :text="created.example" :label="t('Copy curl')" /></div>
+        <div class="code-head">
+          <p class="muted example-label">{{ t('Try it. This call runs as pasted.') }}</p>
+          <div class="segmented" role="group" :aria-label="t('Code language')">
+            <button v-for="l in LANGS" :key="l.id" type="button" :aria-pressed="lang === l.id" @click="onLang(l.id)">{{ l.label }}</button>
+          </div>
+        </div>
+        <pre class="code-block" tabindex="0" :aria-label="t('Code that uses the new access key')">{{ code }}</pre>
+        <div class="form-actions"><GwCopy :text="code" :label="t('Copy code')" /></div>
       </div>
       <div class="form-actions"><GwButton variant="primary" @click="onClose">{{ t('Done') }}</GwButton></div>
     </div>
@@ -308,4 +341,8 @@ function onClose() {
 .new-app { border-style: dashed; color: var(--muted); }
 .new-app-row { display: flex; gap: 8px; margin-top: 8px; }
 .new-app-row .input { flex: 1; min-width: 0; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.code-head .example-label { margin: 0; }
+.owner-notice { display: grid; gap: 8px; }
+.message-box { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); user-select: all; overflow-wrap: anywhere; }
 </style>

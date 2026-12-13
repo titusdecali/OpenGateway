@@ -24,7 +24,7 @@ const isAdmin = computed(() => props.role === 'admin')
 const tokens = useLoad(() => api<Page<GatewayToken>>('/tokens', { query: { limit: 200 } }))
 const users = useLoad(() => (isAdmin.value ? api<Page<User>>('/users', { query: { limit: 200 } }) : Promise.resolve({ items: [], nextCursor: null } as Page<User>)))
 const namespaces = useLoad(() => (isAdmin.value ? api<Page<Namespace>>('/namespaces', { query: { limit: 200 } }) : Promise.resolve({ items: [], nextCursor: null } as Page<Namespace>)))
-const me = useLoad(() => (isAdmin.value ? Promise.resolve(null) : api<{ grant: Grant | null }>('/me')))
+const me = useLoad(() => (isAdmin.value ? Promise.resolve(null) : api<{ grant: Grant | null; admins?: { name: string; email: string }[] }>('/me')))
 // Spending limits also live on the Alerts page as rules. The column shows those too, so the two pages
 // agree. Every role tries to load them; a role the gateway still refuses gets an empty list here
 // (useLoad keeps an ApiError quiet in error.value, not thrown), and the column falls back to the
@@ -32,13 +32,29 @@ const me = useLoad(() => (isAdmin.value ? Promise.resolve(null) : api<{ grant: G
 const rules = useLoad(() => api<{ rules: AlertRule[] }>('/alert-rules'))
 
 const nameOf = computed(() => new Map((users.data.value?.items ?? []).map((u) => [u.id, u.name])))
+const disabledOf = computed(() => new Map((users.data.value?.items ?? []).map((u) => [u.id, u.disabled === true])))
 const now = Date.now()
 
-type Row = GatewayToken & { state: 'Active' | 'Revoked' | 'Expired' }
+/** True when the key's holder (a human key) or owner (an agent key) is turned off. Authenticate() already
+ * refuses the key either way; this is only so the list does not keep calling it "Active". */
+function ownerOff(tok: GatewayToken): boolean {
+  const id = tok.actor_type === 'human' ? tok.actor_id : tok.owner_id
+  return id !== null && disabledOf.value.get(id) === true
+}
+
+type Row = GatewayToken & { state: 'Active' | 'Revoked' | 'Expired' | 'Owner turned off' }
 const rows = computed<Row[]>(() => (tokens.data.value?.items ?? []).map((t) => ({
-  ...t, state: t.revoked_at !== null ? 'Revoked' : t.expires_at !== null && t.expires_at < now ? 'Expired' : 'Active',
+  ...t, state: t.revoked_at !== null ? 'Revoked' : t.expires_at !== null && t.expires_at < now ? 'Expired' : ownerOff(t) ? 'Owner turned off' : 'Active',
 })))
-const activeCount = computed(() => rows.value.filter((r) => r.state === 'Active').length)
+// A link from a person's turn-off/grant/role panel ("Open Access keys") can pre-filter to the keys
+// they hold or own, so the admin who was just told exactly which keys are affected is not left to
+// find them again by label in the full list.
+const route = useRoute()
+const personFilter = computed(() => (typeof route.query.person === 'string' ? route.query.person : null))
+const visibleRows = computed(() => (personFilter.value ? rows.value.filter((r) => r.actor_id === personFilter.value || r.owner_id === personFilter.value) : rows.value))
+const personName = computed(() => (personFilter.value ? nameOf.value.get(personFilter.value) ?? personFilter.value : ''))
+const showAllLink = { path: '/access', query: { tab: 'tokens' } }
+const activeCount = computed(() => visibleRows.value.filter((r) => r.state === 'Active').length)
 
 function who(tok: GatewayToken): string {
   if (tok.actor_type === 'human') return tok.actor_id === props.userId ? t('You') : nameOf.value.get(tok.actor_id) ?? t('A person')
@@ -143,7 +159,6 @@ const creating = ref(false)
 // Apps to fill in the new key's form: an app's panel links here with ?new=1&app=<name>.
 const startApps = ref<string[]>([])
 const open = ref<Row | null>(null)
-const route = useRoute()
 const router = useRouter()
 onMounted(() => {
   if (route.query.new !== '1') return
@@ -169,6 +184,7 @@ const ctx = computed(() => ({
 const emptyText = computed(() => (isAdmin.value ? t('No access keys yet. Every app or person that calls the gateway holds an access key. Make one with New access key.') : t('You have no access keys yet. Make your own with New access key.')))
 const knownNamespaces = computed(() => (namespaces.data.value?.items ?? []).map((n) => n.name))
 const canMake = computed(() => isAdmin.value || me.data.value?.grant != null)
+const adminsText = computed(() => (me.data.value?.admins ?? []).map((a) => (a.name ? `${a.name} (${a.email})` : a.email)).join(', '))
 /** True when an access key that can still be used has no spending limit: the risk a runaway cost poses. */
 const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' && capEntries(r).length === 0))
 </script>
@@ -178,10 +194,14 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
         <template v-if="tokens.loading.value && !tokens.data.value">{{ t('Loading the access keys.') }}</template>
-        <template v-else>{{ t('{active} of {total} access keys active.', { active: activeCount, total: rows.length }) }}</template>
+        <template v-else>{{ t('{active} of {total} access keys active.', { active: activeCount, total: visibleRows.length }) }}</template>
       </p>
       <GwButton variant="primary" :disabled="!canMake" @click="onNew">{{ t('New access key') }}</GwButton>
     </div>
+    <p v-if="personFilter" class="callout person-filter" role="status">
+      {{ t('Showing access keys for {name}.', { name: personName }) }}
+      <RouterLink class="card-link" :to="showAllLink">{{ t('Show all access keys') }}</RouterLink>
+    </p>
     <p v-if="anyNoLimit" class="callout no-limit" role="status">
       {{ t('Some access keys have no spending limit, so they can spend without limit.') }}
       <RouterLink v-if="isAdmin" class="card-link" :to="{ path: '/alerts', query: { rule: 'new', kind: 'cap' } }">{{ t('Set a spending limit') }}</RouterLink>
@@ -191,11 +211,11 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
       {{ t('Your own access keys may use {namespaces}, {tiers}, and last up to {hours} hours.', { namespaces: namespaceListText(me.data.value.grant.allowedNamespaces), tiers: me.data.value.grant.allowedTiers ? t('the model choices {tiers}', { tiers: me.data.value.grant.allowedTiers.map(tierName).join(', ') }) : t('every model choice'), hours: me.data.value.grant.maxTtlHours }) }}
     </p>
     <p v-if="!isAdmin && !me.loading.value && !canMake" class="callout no-limit" role="status">
-      {{ t('You cannot make an access key yet. Ask an admin to set which apps you may use.') }}
+      {{ adminsText ? t('You cannot make an access key yet. Ask an admin to set which apps you may use. Admins: {names}.', { names: adminsText }) : t('You cannot make an access key yet. Ask an admin to set which apps you may use.') }}
     </p>
 
     <GwTable
-      :columns="columns" :rows="rows" :loading="tokens.loading.value && !tokens.data.value" :error="tokens.error.value" :caption="t('Gateway access keys')"
+      :columns="columns" :rows="visibleRows" :loading="tokens.loading.value && !tokens.data.value" :error="tokens.error.value" :caption="t('Gateway access keys')"
       selectable :empty-text="emptyText" :loading-rows="5" :phone-sub="phoneSub" @select="onSelect" @retry="onRetry"
     >
       <template #cell-label="{ row }">
@@ -241,7 +261,7 @@ gw models</pre>
 /* a closed disclosure reads as a quiet link, open ones give the code room to breathe */
 .cli-note summary { cursor: pointer; color: var(--muted); }
 .cli-note[open] summary { margin-bottom: 8px; }
-.no-limit { margin-bottom: 12px; }
+.no-limit, .person-filter { margin-bottom: 12px; }
 .cap { display: grid; }
 .cap + .cap { margin-top: 6px; }
 /* The same meter as on Alerts: the text first, the meter under it. */
