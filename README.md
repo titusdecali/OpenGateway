@@ -210,6 +210,19 @@ The full list, with every other code, is in [docs/envelope.md](docs/envelope.md#
 
 The dashboard works on phones, and in Korean and English.
 
+## The gw command line
+
+`gw` is a terminal tool for engineers: sign in, get a short-lived gateway token, look up models and tiers, and report local Claude Code / Codex usage. It needs Node 22 or newer.
+
+| Command | What it does |
+|---|---|
+| `gw login --url <url>` | Sign in with a code you approve in the browser. |
+| `gw token --namespace <ns> --tier <tier>` | Print a gateway token for use in `Authorization: Bearer`. |
+| `gw models`, `gw tiers` | List what your grant can use now. |
+| `gw usage import` | Send local coding-agent usage to the gateway. |
+
+See [docs/cli.md](docs/cli.md) for install steps, every command, and what each error means.
+
 ## How it fits together
 
 ```mermaid
@@ -271,29 +284,31 @@ Read this before you hand out access keys.
 
 ## Documentation
 
-Calling and using the gateway:
+**Set up**
+
+- [docs/configuration.md](docs/configuration.md): environment variables, first-time setup, keys, namespaces, users, tokens.
+- [docs/sign-in.md](docs/sign-in.md): the setup code, email codes, single sign-on, and notices when access changes.
+- [docs/integrating.md](docs/integrating.md): planning advice for a company with more than one app: naming namespaces, owning tokens, and removing old provider keys once everyone has moved over.
+- Hosts (one page each): [Docker](docs/hosts/docker.md), [a plain VM](docs/hosts/vm.md), [Railway](docs/hosts/railway.md), [Vercel](docs/hosts/vercel.md), [Cloudflare](docs/hosts/cloudflare.md), [AWS](docs/hosts/aws.md), [Google Cloud](docs/hosts/gcp.md), [Azure](docs/hosts/azure.md), [Fly.io](docs/hosts/fly.md).
+
+**Use**
 
 - [docs/envelope.md](docs/envelope.md): the request format, streaming, the OpenAI-format endpoint, error codes, examples in curl, TypeScript, and Python.
-- [docs/cli.md](docs/cli.md): the `gw` command line tool.
+- [docs/cli.md](docs/cli.md): the `gw` command line tool, from install to every command.
 - [docs/local-usage.md](docs/local-usage.md): reporting local coding agent usage.
 
-Running and setting it up:
+**Operate**
 
-- [docs/integrating.md](docs/integrating.md): planning advice for a company with more than one app: naming namespaces, owning tokens, and removing old provider keys once everyone has moved over.
-- [docs/dashboard.md](docs/dashboard.md): the Overview page, written reports, Korean and English, and the theme.
-- [docs/configuration.md](docs/configuration.md): environment variables, first-time setup, keys, namespaces, users, tokens.
-- [docs/sign-in.md](docs/sign-in.md): the setup code, email codes, and single sign-on.
+- [docs/dashboard.md](docs/dashboard.md): the Overview page, Ask and written reports, Korean and English, and the theme.
 - [docs/tiers-and-catalog.md](docs/tiers-and-catalog.md): the model catalog, the five tiers, and fallback.
 - [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md): caps, alerts, and what the numbers cannot do.
 - [docs/rules.md](docs/rules.md): content rules and the judge.
 - [docs/security.md](docs/security.md): what is stored, what is logged, and what to watch.
+
+**Reference**
+
 - [docs/adding-a-provider.md](docs/adding-a-provider.md): add a provider adapter and a catalog source.
-
-Hosts (one page each): [Docker](docs/hosts/docker.md), [a plain VM](docs/hosts/vm.md), [Railway](docs/hosts/railway.md), [Vercel](docs/hosts/vercel.md), [Cloudflare](docs/hosts/cloudflare.md), [AWS](docs/hosts/aws.md), [Google Cloud](docs/hosts/gcp.md), [Azure](docs/hosts/azure.md), [Fly.io](docs/hosts/fly.md).
-
-Project files:
-
-- [docs/first-real-run.md](docs/first-real-run.md): checks that need a real key or account.
+- [docs/first-real-run.md](docs/first-real-run.md): checks that need a real key or account, as a checklist.
 - [DECISIONS.md](DECISIONS.md): choices made where the spec was open, and what was cut.
 - [SETUP_PROMPT.md](SETUP_PROMPT.md): a prompt for a coding agent that sets the gateway up.
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md), and the [LICENSE](LICENSE).

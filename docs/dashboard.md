@@ -1,6 +1,6 @@
 # The dashboard
 
-The dashboard is at `/admin`. This page covers the parts that are not obvious from the screen: the Overview page, Ask and reports, the language, and the theme.
+For anyone who reads the dashboard at `/admin`. This page covers the parts that are not obvious from the screen: the Overview page, Ask and reports, the language, and the theme.
 
 ## Overview
 

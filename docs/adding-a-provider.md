@@ -1,10 +1,10 @@
 # Adding a provider
 
-A provider needs two small parts. A **provider adapter** sends a call and reads the answer. A **catalog source** lists the provider's models and prices for the sync. Both are registered by the same id. Adding a provider is a code change and a release. There is no setting for it in the dashboard.
+For a developer who runs the gateway from source and wants to call a new AI provider. A provider needs two small parts: a **provider adapter** that sends a call and reads the answer, and a **catalog source** that lists the provider's models and prices for the sync. Both are registered by the same id. Adding a provider is a code change and a release; there is no setting for it in the dashboard.
 
 Providers that exist: `openrouter`, `openai`, `zenmux`, `google`, `anthropic`.
 
-Use this page if you run the gateway from source and want to add a provider that speaks the OpenAI chat format (most do). A provider with its own format needs a longer adapter, described at the end.
+This page covers a provider that speaks the OpenAI chat format (most do). A provider with its own format needs a longer adapter, described at the end.
 
 ## Before you start
 
@@ -83,7 +83,7 @@ Save one real answer of each kind as a fixture in `test/fixtures/`. Remove the k
 ## Step 4: try it
 
 1. Start the gateway with the new build.
-2. Add a key for the provider: `POST /admin/api/keys` with `{"provider":"acme","label":"main","secret":"sk-..."}`. The Keys page lists the provider because it reads the `PROVIDERS` list (`GET /admin/api/providers`).
+2. Add a key for the provider: `POST /admin/api/keys` with `{"provider":"acme","label":"main","secret":"sk-..."}`. **Models > Provider keys** lists the provider because it reads the `PROVIDERS` list (`GET /admin/api/providers`).
 3. Run the sync: `POST /admin/api/sync`. Look for `"acme":{"ok":true,"added":<n>,...}`.
 4. Approve a model on the Models page, or turn on auto-approve for `acme`.
 5. Call it with a pinned model:

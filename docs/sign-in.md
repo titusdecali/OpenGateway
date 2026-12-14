@@ -1,6 +1,6 @@
 # Signing in to the dashboard and the admin API
 
-People sign in to the dashboard at `/admin`. There are three ways: email and password, an email code, and single sign-on with Google, Microsoft, or Okta. The first admin is made on the setup page: in the first hour after the gateway first starts with no code, after that with a one-time setup code. A person can sign in only if an admin has added them first.
+For whoever sets up sign-in for a team. People sign in to the dashboard at `/admin` three ways: email and password, an email code, and single sign-on with Google, Microsoft, or Okta. The first admin is made on the setup page: in the first hour after the gateway first starts with no code, after that with a one-time setup code. A person can sign in only if an admin has added them first.
 
 A sign-in gives a session that lasts 12 hours. The session is not extended. A browser holds it in the cookie `gw_session` (HttpOnly, SameSite Lax, and Secure when `PUBLIC_URL` starts with `https://`). The gateway stores only a hash of the session value. Turning a user off, or changing their role, ends their sessions at once.
 
@@ -22,9 +22,13 @@ If the code is wrong or has expired, get a new one: on Node, restart the gateway
 
 ## Add people
 
-Admins add users under Access, then People, or with the admin API. See "Users and roles" in [configuration.md](configuration.md). Each user has an email address, a name, and a role: `viewer`, `engineer`, or `admin`. Email addresses are not case-sensitive.
+Admins add users on **Access > People**, or with the admin API. See "Users and roles" in [configuration.md](configuration.md). Each user has an email address, a name, a role (`viewer`, `engineer`, or `admin`), and an optional note shown in their invite. Email addresses are not case-sensitive. Someone who has not signed in yet shows "Never signed in" in the People list.
 
-With an email sender set up, adding a person emails them an invite: who added them, the dashboard address, and how to sign in. The answer to `POST /admin/api/users` holds `invite`: `sent`, `failed` (the reason is in the server log), or `off` (no sender). When it did not go out, the dashboard shows a message to copy and send yourself. To send it again, open the person and choose **Email the invite again** (`POST /admin/api/users/<id>/invite`).
+With an email sender set up, adding a person emails them an invite: who added them, your note (if any), the dashboard address, and how to sign in. The answer to `POST /admin/api/users` holds `invite`: `sent`, `failed` (the reason is in the server log), or `off` (no sender). When it did not go out, the dashboard shows a message to copy and send yourself. To send it again, open the person and choose **Email the invite again** (`POST /admin/api/users/<id>/invite`), at most once a minute.
+
+## Notices when access changes
+
+Turning a person's sign-in off or on, changing their role, or changing their grant (what their own access keys may use) tells that person: an email when a sender is set up, or a copy-and-send message when it is not. The one exception is a person's own account: an admin changing their own role or grant is not emailed. A person who is now turned off hears only that; no other change reaches them until they are turned back on. Making or revoking an agent token also emails its owner. Every email the gateway sends shares the dashboard's own look and renders in any mail app.
 
 ## Email code
 

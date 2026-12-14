@@ -1,6 +1,6 @@
 # Security
 
-This page says what the gateway protects, what it stores, what it leaves out, and what it cannot do. Read it before you give the gateway to a business.
+Read this before you decide to trust the gateway with a business's provider keys and spend. It says what the gateway protects, what it stores, what it leaves out, and what it cannot do.
 
 ## What is stored, and how
 

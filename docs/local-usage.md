@@ -1,6 +1,6 @@
 # Local agent usage
 
-Engineers also use coding agents on their own machines (Claude Code, Codex). Those tools call providers directly and never touch the gateway. This feature lets each engineer report that usage, so the dashboard shows it next to the gateway's own numbers.
+For an engineer or admin who wants local coding-agent spend next to the gateway's own numbers. Engineers also use coding agents on their own machines (Claude Code, Codex). Those tools call providers directly and never touch the gateway. This feature lets each engineer report that usage, so the dashboard shows it alongside.
 
 **This is reported by each machine. The gateway does not measure it.** It is stored apart, shown apart, and never counted in spend totals, caps, or alerts. A person can send wrong numbers. Treat it as a hint, not as an invoice.
 

@@ -1,6 +1,6 @@
 # Content rules
 
-The rule block checks each request before it goes to a provider. A rule can stop the call (`block`) or mark it (`flag`) so an admin can review it. The block is off until an admin turns it on. It is a safety net with known gaps, listed below. It is not a guarantee.
+An admin sets these up to stop or flag calls before they reach a provider. A rule can stop the call (`block`) or mark it (`flag`) so an admin can review it. The block is off until an admin turns it on. It is a safety net with known gaps, listed below. It is not a guarantee.
 
 ## Read this first: what rules cannot do
 

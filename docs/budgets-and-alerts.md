@@ -1,6 +1,6 @@
 # Budgets, caps, and alerts
 
-A **cap** stops calls when spend or call count reaches a limit. An **alert** sends an email when it does, and stops nothing. Both read the gateway's own call log. A third kind, **unusual-usage alerts**, watches for spend far above the usual.
+For an admin who wants to stop or hear about spend before the provider's invoice does. A **cap** stops calls when spend or call count reaches a limit. An **alert** sends an email when it does, and stops nothing. Both read the gateway's own call log. A third kind, **unusual-usage alerts**, watches for spend far above the usual.
 
 ## Read this first: what the numbers cannot do
 
@@ -90,7 +90,7 @@ Each hour, the gateway checks the last complete UTC hour for each namespace and 
 
 The email goes to every admin, and to the owner when the actor is an agent.
 
-Change them on the Alerts page, or:
+Change them on the **Alerts and limits** page, or:
 
 ```
 curl -X PUT https://gateway.example.com/admin/api/unusual \

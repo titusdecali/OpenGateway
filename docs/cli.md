@@ -1,6 +1,6 @@
 # The `gw` command line tool
 
-`gw` lets an engineer sign in to the gateway from a terminal, get a short-lived gateway token, look at models and tiers, and report local coding agent usage. It needs Node 22 or newer. It has no other dependencies. Its own README is `packages/cli/README.md`.
+`gw` is a terminal tool for an engineer who calls the gateway, not for an admin running the dashboard. It signs you in, makes a short-lived gateway token, looks up models and tiers, and reports your local coding-agent usage. It needs Node 22 or newer and has no other dependencies. Its own README is `packages/cli/README.md`.
 
 ## Install
 
@@ -13,6 +13,20 @@ node packages/cli/dist/bin.js --help
 ```
 
 The package has a `bin` entry named `gw`. Run `pnpm link` in `packages/cli` to get the `gw` command on your path. The examples below use `gw`.
+
+## Commands
+
+| Command | What it does | Example |
+|---|---|---|
+| `gw login --url <url>` | Sign in with a code you approve in the browser. | `gw login --url https://gateway.example.com` |
+| `gw whoami` | Show who you are signed in as, and your grant. | `gw whoami` |
+| `gw logout` | Delete the saved session on this machine. | `gw logout` |
+| `gw token` | Make a gateway token and print it, for use in `Authorization: Bearer`. | `gw token --namespace billing.* --tier fast-cheap --ttl 8h` |
+| `gw models` | List the models your grant can use now. | `gw models --json` |
+| `gw tiers` | Show each tier, the model it routes to now, and its fallbacks. | `gw tiers --namespace billing.invoice-summary` |
+| `gw usage import` | Send local Claude Code / Codex usage to the gateway. | `gw usage import --since 2026-11-01` |
+
+Add `--help` to any command for its full options, and `--json` to `token`, `models`, `tiers`, or `usage import --dry-run` for machine-readable output.
 
 ## Sign in
 
@@ -82,9 +96,16 @@ gw models
 
 ```
 ID                PROVIDER  CONTEXT  INPUT  OUTPUT  FREE
-fake/echo         fake      8000     1      2       no
-fake/fail-always  fake      8000     0.1    0.1     no
+free              -         -        -      -        no
+cheapest          -         -        -      -        no
+fast-cheap        -         -        -      -        no
+fast-smart        -         -        -      -        no
+smartest          -         -        -      -        no
+fake/echo         fake      8000     1      2        no
+fake/fail-always  fake      8000     0.1    0.1      no
 ```
+
+The rows with no provider are the tiers themselves (`free`, `cheapest`, and so on): the gateway lists them first, so an app that only has a "model" box can offer a tier the same way it offers a model.
 
 ```
 gw tiers --namespace dev.test
@@ -118,6 +139,33 @@ Sent. The gateway stored 1, replaced 0.
 
 See [local-usage.md](local-usage.md) for what is sent and how it is shown.
 
+## Three common jobs
+
+**See which models and tiers you may use:**
+
+```
+gw login --url https://gateway.example.com
+gw models
+gw tiers --namespace billing.invoice-summary
+```
+
+**Run a prompt:**
+
+```
+export GW_TOKEN=$(gw token --namespace billing.invoice-summary --tier fast-cheap)
+curl https://gateway.example.com/v1/chat/completions \
+  -H "Authorization: Bearer $GW_TOKEN" -H "Content-Type: application/json" \
+  -H "X-GW-Tier: fast-cheap" \
+  -d '{"model":"ignored","messages":[{"role":"user","content":"Say hi in five words."}]}'
+```
+
+**Report and check your own local coding-agent usage:**
+
+```
+gw usage import --dry-run
+gw usage import
+```
+
 ## Exit codes
 
 | Code | Meaning |
@@ -135,4 +183,4 @@ See [local-usage.md](local-usage.md) for what is sent and how it is shown.
 | `rate_limited` on login | The gateway allows 20 new sign-in requests a minute. Wait a minute. |
 | A token request is refused | The namespace, tier, or lifetime is outside your grant. `gw whoami` shows the grant. |
 
-The commands above were run against a local gateway with the fake provider, with the CLI started from source. The built `dist/bin.js` was not run.
+The commands above, including the built `dist/bin.js`, were run against a local gateway with the fake provider and matched the output shown.

@@ -1,5 +1,7 @@
 # Run the gateway on Cloudflare Workers with D1
 
+For whoever wants no server to look after: the gateway runs as a Worker, with a D1 database and a cron trigger for its background jobs.
+
 ## One click
 
 1. Click **Deploy to Cloudflare** in the README.

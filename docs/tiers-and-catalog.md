@@ -1,14 +1,14 @@
 # Tiers and the model catalog
 
-A caller asks for a tier, such as `fast-cheap`. The gateway picks a model from its catalog and falls back to the next one if the provider fails. This page says how the catalog is built, how each tier picks, and how an admin changes the choice.
+An admin reads this to understand, or change, which model a tier picks. A caller asks for a tier, such as `fast-cheap`. The gateway picks a model from its catalog and falls back to the next one if the provider fails. This page says how the catalog is built, how each tier picks, and how an admin changes the choice.
 
 ## The catalog
 
-The catalog is the list of models the gateway may use. A sync fills it from each provider that has a key. The sync runs every 6 hours, and an admin can run it at once ("Sync now" on the Models page, or `POST /admin/api/sync`).
+The catalog is the list of models the gateway may use. A sync fills it from each provider that has a key. The sync runs every 6 hours, and an admin can run it at once ("Sync now" on **Models > Model list**, or `POST /admin/api/sync`).
 
 Each model has a status, a price (USD per million input tokens and per million output tokens), a context window, and a quality score and a speed score from 0 to 100.
 
-- **New models start `pending`.** A pending model is never used. An admin sets it to `active` on the Models page. With auto-approve on for a provider (Sync settings, or `PUT /admin/api/sync/auto-approve`), a new model with a known price becomes `active` at once.
+- **New models start `pending`.** A pending model is never used. An admin sets it to `active` on **Models > Model list**. With auto-approve on for a provider (same tab, or `PUT /admin/api/sync/auto-approve`), a new model with a known price becomes `active` at once.
 - **A model with no price is never used.** The gateway cannot count its cost. Some providers (OpenAI, Anthropic, Google) list models without prices. For those, the sync looks the model up in OpenRouter's public price list under the id `<provider>/<model>`. A match gives the price (`price_source` is `openrouter`). With no match, the model waits as `pending` until an admin sets a price.
 - **A model the provider stops listing becomes `retired`.** An admin can set only `active` or `pending`. To block a model, set it to `pending`.
 - **Bad prices are refused.** A negative or non-finite price, such as the `-1` that OpenRouter lists for its router models, does not enter the catalog.
@@ -42,7 +42,7 @@ Scores decide which models fit `fast-cheap`, `fast-smart`, and the order in `sma
 
 A model is usable when it is `active`, has a price, has a working provider key, is allowed by the token, and is not blocked by a provider or model cap. The first model in the order is the pick. The next two are the fallbacks. A call tries at most three models.
 
-An admin can change the two speed numbers and the quality number (Tiers page, or `PUT /admin/api/tiers/thresholds`).
+An admin can change the two speed numbers and the quality number (**Models > Model choice**, or `PUT /admin/api/tiers/thresholds`).
 
 ## Look at what a tier picks
 
@@ -71,7 +71,7 @@ A tier with `model: null` has no usable model. A call on that tier fails with `n
 curl https://gateway.example.com/v1/models -H "Authorization: Bearer gw_..."
 ```
 
-This lists each usable model with its price, scores, score sources, and `can_pin`. A token limited to tiers sees only the models its tiers reach now, and `can_pin` is false for it.
+This lists the tiers first (`"is_tier":true`, no price), then each usable model with its price, scores, score sources, and `can_pin`. A token limited to tiers sees only the models its tiers reach now, and `can_pin` is false for it.
 
 ## Pin a model or choose the fallbacks
 

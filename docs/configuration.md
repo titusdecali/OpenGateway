@@ -1,6 +1,6 @@
 # Configuration
 
-The gateway has two kinds of settings. Environment variables are read when the process starts. They hold secrets and things that differ between machines. Everything else is set in the dashboard at `/admin` (or the admin API) and kept in the database.
+For whoever installs the gateway: every environment variable, and how first-time setup, provider keys, namespaces, users, and tokens work. The gateway has two kinds of settings. Environment variables are read when the process starts. They hold secrets and things that differ between machines. Everything else is set in the dashboard at `/admin` (or the admin API) and kept in the database.
 
 Change an environment variable, then restart the gateway. The gateway checks all of them before it opens the database. A wrong value stops the start with one message that names the variable. The message never prints the value.
 
@@ -23,6 +23,7 @@ Only `DATABASE_URL` and `GW_MASTER_KEY` are required.
 | `OIDC_MICROSOFT_TENANT`, `OIDC_MICROSOFT_CLIENT_ID`, `OIDC_MICROSOFT_CLIENT_SECRET` | optional | Sign in with Microsoft. The tenant must be one tenant ID or domain. `common`, `organizations`, and `consumers` are refused. |
 | `OIDC_OKTA_DOMAIN`, `OIDC_OKTA_CLIENT_ID`, `OIDC_OKTA_CLIENT_SECRET` | optional | Sign in with Okta. The domain has no `https://`. |
 | `CRON_SECRET` | optional | At least 32 characters. Turns on `POST /internal/jobs` for a scheduler outside the process. See the host pages in [hosts/](hosts/). |
+| `GW_CLIENT_IP_HEADER` | optional, Node only | The header name a proxy in front sets with the visitor's real address, for example `x-forwarded-for`. Set this only when such a proxy is actually there. With none set, the gateway uses the socket address; behind a proxy that sends no such header, every caller then shares one address and one sign-in rate limit. Cloudflare Workers and Vercel detect the address another way and ignore this variable. |
 | `GCP_SERVICE_ACCOUNT_JSON` | with `gcp-kms:` | The text of a service account key file. |
 | `GW_OLD_MASTER_KEY` | only when rotating | The old master key value, used only by the rotate command. Remove it afterwards. |
 | `GW_DEV_FAKE_PROVIDER` | never in production | `1` adds a fake provider for local trials. The server prints a warning. |
@@ -97,7 +98,9 @@ Each namespace has a `log_text` flag and a `text_retention_days` value. They are
 | `engineer` | Everything a viewer can, make tokens for themselves within their grant, send local usage, and revoke their own tokens. |
 | `admin` | Everything, including keys, namespaces, users, rules, caps, and settings. |
 
-Add users on the Users page, or `POST /admin/api/users` with `{ "email", "name", "role" }`. A user can sign in only after an admin adds them. Turning a user off, or changing their role, ends their sessions at once.
+Add users on **Access > People**, or `POST /admin/api/users` with `{ "email", "name", "role" }` (`note` is optional, added to the invite). A user can sign in only after an admin adds them. A person who has not signed in yet shows "Never signed in" in the list. Turning a user off, or changing their role, ends their sessions at once.
+
+Adding, turning off or on, or changing the role or grant of a person tells them: with an email sender set up, an email; without one, a message the admin can copy and send. An admin never gets told about a change to their own account, and a turned-off person is told only that they were turned off. See [sign-in.md](sign-in.md).
 
 A **grant** limits what an engineer can put in a token they make for themselves: namespaces, tiers, and the longest lifetime in hours. An admin sets it with `PUT /admin/api/users/<id>/grant`:
 
@@ -135,10 +138,10 @@ Revoke with `POST /admin/api/tokens/<id>/revoke`. An engineer makes their own to
 
 | Setting | Default | Where | Meaning |
 |---|---|---|---|
-| Tier thresholds | speed 70 (fast-cheap), speed 60 and quality 75 (fast-smart) | Tiers | See [tiers-and-catalog.md](tiers-and-catalog.md). |
-| Auto-approve new models | off for every provider | Models, Sync | Whether a model a sync finds becomes active without an admin. |
-| Score feed | `off` | Models, Sync | `openrouter-benchmarks` gives quality scores from a public feed. |
-| Unusual-usage alerts | on, 3 times the usual, floor $5 | Alerts | See [budgets-and-alerts.md](budgets-and-alerts.md). |
+| Tier thresholds | speed 70 (fast-cheap), speed 60 and quality 75 (fast-smart) | Models > Model choice | See [tiers-and-catalog.md](tiers-and-catalog.md). |
+| Auto-approve new models | off for every provider | Models > Model list | Whether a model a sync finds becomes active without an admin. |
+| Score feed | `off` | Models > Model list | `openrouter-benchmarks` gives quality scores from a public feed. |
+| Unusual-usage alerts | on, 3 times the usual, floor $5 | Alerts and limits | See [budgets-and-alerts.md](budgets-and-alerts.md). |
 | Log retention | 400 days, never below 32 | Settings | The daily job deletes older call logs. |
 | Rule block | off | Rules | See [rules.md](rules.md). |
 | Judge | no model | Rules | See [rules.md](rules.md). |

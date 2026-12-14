@@ -1,6 +1,6 @@
 # Calling the gateway
 
-The gateway has two call endpoints. `POST /v1/run` takes the gateway's own request format, called the envelope. `POST /v1/chat/completions` takes the OpenAI chat format, so an existing OpenAI client works with a changed base URL and a few headers.
+For a developer wiring an app or agent up to the gateway. The gateway has two call endpoints. `POST /v1/run` takes the gateway's own request format, called the envelope. `POST /v1/chat/completions` takes the OpenAI chat format, so an existing OpenAI client works with a changed base URL and a few headers.
 
 Every call needs three things: a gateway token, a namespace, and a request id. The examples use `https://gateway.example.com` and the token `gw_...`. Replace both. For a local trial, use `http://localhost:8787`.
 
@@ -205,4 +205,4 @@ curl https://gateway.example.com/v1/models -H "Authorization: Bearer gw_..."
 curl "https://gateway.example.com/v1/tiers?namespace=billing.invoice-summary" -H "Authorization: Bearer gw_..."
 ```
 
-`/v1/models` lists the models your token may use, with prices, scores, and `can_pin`. `/v1/tiers` lists each tier you may use, the model it picks now, and its fallbacks. These two calls write no log row.
+`/v1/models` lists the tiers your token may use (`"is_tier":true`, no price) and then the models your token may use, with prices, scores, and `can_pin`. `/v1/tiers` lists each tier you may use, the model it picks now, and its fallbacks. These two calls write no log row.
