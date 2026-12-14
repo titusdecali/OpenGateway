@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { inviteEmail, personChangedEmail, tokenOwnerEmail, tokenRevokedEmail, grantChangedEmail } from '../src/admin/routes-access'
-import { signinCodeEmail } from '../src/admin/signin'
+import { passwordChangedEmail, signinCodeEmail } from '../src/admin/signin'
 import { testEmail } from '../src/admin/routes-site'
 import { alertEmail, summaryEmail, type AlertFacts } from '../src/alerts/message'
 import { providerKeyRejectedEmail } from '../src/catalog/sync'
@@ -38,7 +38,7 @@ const unusualSpendPreview = () => {
   const host = HOST
   const base = PUBLIC_URL
   return {
-    subject: '[AI Gateway] Unusual spend: app billing.invoices',
+    subject: '[OpenGateway] Unusual spend: app billing.invoices',
     ...renderEmail({
       kicker: 'UNUSUAL SPEND', title: 'Unusual spend: app billing.invoices',
       blocks: [
@@ -56,6 +56,7 @@ const unusualSpendPreview = () => {
 
 const emails: Record<string, { subject: string; html: string; text: string }> = {
   'signin': signinCodeEmail('K7QX-9N2H', 10, 'ada@example.com', HOST),
+  'password-changed': passwordChangedEmail(Date.UTC(2026, 11, 14, 9, 30, 0), 'ada@example.com', HOST),
   'invite': inviteEmail('Ada Lovelace', 'engineer', 'bea@example.com', `${PUBLIC_URL}/admin`, 'Check our OpenAI spend once you are in.'),
   'test-email': testEmail('ada@example.com', HOST),
   'alert-breach': alertEmail(baseFacts, PUBLIC_URL, recipients),

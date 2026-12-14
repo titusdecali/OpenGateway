@@ -159,6 +159,15 @@ if (ONLY === 'all' || ONLY === 'pages') {
     await page.goto(`${BASE}${path}`)
     await shoot(page, `page-${name}`)
   }
+  // "Your account": opened from the name at the foot of the sidebar.
+  await page.goto(`${BASE}/admin/overview`)
+  await page.waitForLoadState('networkidle')
+  await page.locator('.account-trigger').click()
+  await page.getByRole('heading', { name: 'Your account' }).waitFor()
+  await page.waitForTimeout(300)
+  await shoot(page, 'account-panel', { phone: false })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
   // The New access key panel: the key map, an app or feature, and a new app made in place.
   await page.goto(`${BASE}/admin/access?tab=tokens`)
   await page.waitForLoadState('networkidle')

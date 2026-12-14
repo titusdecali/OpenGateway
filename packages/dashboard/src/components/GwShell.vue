@@ -6,6 +6,7 @@ import { session, signOut } from '../session'
 import { t } from '../i18n'
 import { canAsk, openAsk, resetAsk } from '../ask'
 import { clearStatus, clockTime, statusState } from '../status'
+import GwAccountPanel from './GwAccountPanel.vue'
 import GwAsk from './GwAsk.vue'
 import GwLangToggle from './GwLangToggle.vue'
 import GwMark from './GwMark.vue'
@@ -40,10 +41,11 @@ const route = useRoute()
 const router = useRouter()
 const menuOpen = ref(false)
 const signingOut = ref(false)
+const accountOpen = ref(false)
 
 const host = typeof location === 'undefined' ? '' : location.host
 const user = computed(() => session.state?.user ?? null)
-const title = computed(() => (route.meta.title ? t(route.meta.title) : 'AI Gateway'))
+const title = computed(() => (route.meta.title ? t(route.meta.title) : 'OpenGateway'))
 
 interface NavItem { path: string; nav: NavMeta }
 const groups = computed(() => {
@@ -70,6 +72,15 @@ function onMenuToggle() {
 
 function onMenuClose() {
   menuOpen.value = false
+}
+
+/** Opens "Your account". Closes the phone menu sheet first, so the panel is never behind it. */
+function onOpenAccount() {
+  menuOpen.value = false
+  accountOpen.value = true
+}
+function onAccountClose() {
+  accountOpen.value = false
 }
 
 /** Ask (GwAsk) is for viewers and admins. */
@@ -104,7 +115,7 @@ const CLOSE_ICON = 'M4 4l8 8M12 4l-8 8'
     <header class="topbar">
       <div class="brand">
         <GwMark />
-        <span class="name">AI Gateway</span>
+        <span class="name">OpenGateway</span>
         <span class="host">{{ host }}</span>
       </div>
       <div class="who">
@@ -147,7 +158,7 @@ const CLOSE_ICON = 'M4 4l8 8M12 4l-8 8'
         <div class="sidebar-brand">
           <span class="mark"><GwMark /></span>
           <div class="brand-text">
-            <span class="name">AI Gateway</span>
+            <span class="name">OpenGateway</span>
             <span class="host">{{ host }}</span>
           </div>
           <button type="button" class="btn btn-ghost sheet-close" :aria-label="t('Close the menu')" @click="onMenuClose">
@@ -172,10 +183,10 @@ const CLOSE_ICON = 'M4 4l8 8M12 4l-8 8'
             <kbd aria-hidden="true">/</kbd>
           </button>
           <div v-if="user" class="sidebar-user">
-            <div class="who-text">
+            <button type="button" class="who-text account-trigger" @click="onOpenAccount">
               <span class="who">{{ user.name }}</span>
               <span class="role">{{ t(user.role) }}</span>
-            </div>
+            </button>
             <button type="button" class="btn btn-ghost signout" :disabled="signingOut" @click="onSignOut">{{ t('Sign out') }}</button>
           </div>
         </div>
@@ -204,6 +215,7 @@ const CLOSE_ICON = 'M4 4l8 8M12 4l-8 8'
       </div>
     </div>
     <GwAsk v-if="showAsk" />
+    <GwAccountPanel :open="accountOpen" @close="onAccountClose" />
   </div>
 </template>
 
@@ -292,6 +304,9 @@ nav { display: flex; flex-direction: column; }
 .who-text { display: grid; min-width: 0; line-height: 18px; }
 .who-text .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .role { color: var(--faint); font-size: 11px; text-transform: capitalize; }
+/* the name/role block is a button that opens "Your account": reset the button chrome, keep the text look */
+.account-trigger { min-width: 0; flex: 1; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: var(--radius-control); background: none; font: inherit; text-align: left; cursor: pointer; }
+.account-trigger:hover, .account-trigger:focus-visible { background: var(--raised); }
 .signout { height: auto; padding: 0; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .signout:hover { color: var(--text); }
 :global(:root[lang="ko"]) .signout { letter-spacing: 0; text-transform: none; }

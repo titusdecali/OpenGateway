@@ -98,8 +98,8 @@ function recipientLabel(to: string[]): string {
 export function alertEmail(a: AlertFacts, publicUrl: string | null, to: string[] = []): { subject: string; text: string; html: string } {
   const scope = forReading(scopeText(a.scopeType, a.scopeValue))
   const subject = a.kind === 'breach'
-    ? `[AI Gateway] ${a.ruleName}: ${scope} passed ${amount(a.metric, a.threshold)} per ${a.window}`
-    : `[AI Gateway] Cleared: ${a.ruleName} (${scope})`
+    ? `[OpenGateway] ${a.ruleName}: ${scope} passed ${amount(a.metric, a.threshold)} per ${a.window}`
+    : `[OpenGateway] Cleared: ${a.ruleName} (${scope})`
   // The exact figures live in the facts box below, once. The headline says only what happened, so the
   // two never print the same number twice.
   const headline = a.windowEnded
@@ -140,7 +140,7 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null, to: string[]
     blocks,
     footer: {
       host: publicUrl ? new URL(publicUrl).host : null, recipient: recipientLabel(to),
-      reason: 'You are receiving this because you are a listed recipient for this AI Gateway alert rule.',
+      reason: 'You are receiving this because you are a listed recipient for this OpenGateway alert rule.',
     },
   })
   return { subject, text, html }
@@ -169,8 +169,8 @@ export interface SummaryFacts {
 export function summaryEmail(f: SummaryFacts, publicUrl: string | null = null, to: string[] = []): { subject: string; text: string; html: string } {
   const n = f.items.length
   const subject = f.kind === 'breach'
-    ? `[AI Gateway] ${f.ruleName}: ${n} more passed the limit`
-    : `[AI Gateway] Cleared: ${f.ruleName}: ${n} more cleared`
+    ? `[OpenGateway] ${f.ruleName}: ${n} more passed the limit`
+    : `[OpenGateway] Cleared: ${f.ruleName}: ${n} more cleared`
   // The limit and each value are the rows table below, so the headline does not repeat them.
   const headline = f.kind === 'breach'
     ? `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'app or caller' : 'apps or callers'} passed the limit. They are listed here instead of one email each.`
@@ -196,7 +196,7 @@ export function summaryEmail(f: SummaryFacts, publicUrl: string | null = null, t
     blocks,
     footer: {
       host: publicUrl ? new URL(publicUrl).host : null, recipient: recipientLabel(to),
-      reason: 'You are receiving this because you are a listed recipient for this AI Gateway alert rule.',
+      reason: 'You are receiving this because you are a listed recipient for this OpenGateway alert rule.',
     },
   })
   return { subject, text, html }

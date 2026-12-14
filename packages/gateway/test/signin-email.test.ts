@@ -21,7 +21,7 @@ test('a failed sign-in email puts the code in the log, and that code signs in', 
   const lines = captureLogs()
   await sendSigninCode(deps, 'bea@example.com')
   await settle()
-  const line = lines.find((l) => l.startsWith('AI Gateway sign-in code for bea@example.com:'))
+  const line = lines.find((l) => l.startsWith('OpenGateway sign-in code for bea@example.com:'))
   expect(line).toContain('the email failed: Cloudflare: E_RECIPIENT_NOT_ALLOWED')
   const code = /: ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(line!)![1]!
   expect(await useSigninCode(deps, 'bea@example.com', code)).toBe('bea')
@@ -41,5 +41,5 @@ test('the sender is read once, so removing the email service mid-send still logs
   deps.email = null
   finish()
   await settle()
-  expect(lines.at(-1)).toBe('AI Gateway sign-in code: emailed to bea@example.com through resend.')
+  expect(lines.at(-1)).toBe('OpenGateway sign-in code: emailed to bea@example.com through resend.')
 })

@@ -173,4 +173,14 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `CREATE INDEX gateway_tokens_actor ON gateway_tokens (actor_type, actor_id)`,
     ],
   },
+  {
+    id: '0011_session_method',
+    statements: [
+      // How the session started: 'password' | 'code' | 'sso' | 'cli' | 'setup'. Lets a password change
+      // tell a recent email-code sign-in (proves the inbox, so the "forgot my password" path needs no
+      // current password) from a password/SSO/CLI one (which always does). Existing rows get null, since
+      // there is no way to know how they started; null is never treated as 'code'.
+      `ALTER TABLE sessions ADD COLUMN method TEXT`,
+    ],
+  },
 ]

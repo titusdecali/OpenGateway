@@ -253,7 +253,7 @@ test('SMTP_URL is ignored with a warning, because Workers cannot open SMTP conne
 
 test('the EMAIL send_email binding sends the sign-in code through Cloudflare', async () => {
   const sent: unknown[] = []
-  const { env } = makeEnv({ EMAIL: { send: async (m: unknown) => { sent.push(m) } }, EMAIL_FROM: 'AI Gateway <noreply@example.com>' })
+  const { env } = makeEnv({ EMAIL: { send: async (m: unknown) => { sent.push(m) } }, EMAIL_FROM: 'OpenGateway <noreply@example.com>' })
   await seedD1(env)
   const w = createWorker({ fetch: okFetch })
   const state = await (await call(w, env, makeCtx().ctx, '/admin/api/state')).json() as { signIn: { emailDelivery: boolean } }
@@ -263,7 +263,7 @@ test('the EMAIL send_email binding sends the sign-in code through Cloudflare', a
   expect(res.status).toBe(200)
   await settle()
   expect(sent).toHaveLength(1)
-  expect(sent[0]).toMatchObject({ from: { name: 'AI Gateway', email: 'noreply@example.com' }, to: ['ada@example.com'] })
+  expect(sent[0]).toMatchObject({ from: { name: 'OpenGateway', email: 'noreply@example.com' }, to: ['ada@example.com'] })
   expect((sent[0] as { subject: string }).subject).toMatch(/Your sign-in code/)
 })
 

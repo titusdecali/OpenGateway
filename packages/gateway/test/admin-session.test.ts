@@ -188,7 +188,10 @@ test('signout deletes the session', async () => {
 test('/me returns the user and the grant', async () => {
   const { deps } = await setup()
   const c = await signedIn(deps)
-  expect(await (await c.get('/me')).json()).toEqual({ user: { id: 'u1', email: 'ada@example.com', name: 'Ada', role: 'admin' }, grant: null, admins: [{ name: 'Ada', email: 'ada@example.com' }] })
+  expect(await (await c.get('/me')).json()).toEqual({
+    user: { id: 'u1', email: 'ada@example.com', name: 'Ada', role: 'admin' }, hasPassword: false, canSkipCurrent: true,
+    grant: null, admins: [{ name: 'Ada', email: 'ada@example.com' }],
+  })
   await deps.db.insertInto('user_grants').values({ user_id: 'u1', allowed_namespaces: '["billing.*"]', allowed_tiers: '["cheapest"]', max_ttl_hours: 8, updated_at: 1 }).execute()
   expect((await (await c.get('/me')).json() as any).grant).toEqual({ allowedNamespaces: ['billing.*'], allowedTiers: ['cheapest'], maxTtlHours: 8 })
 })
@@ -366,7 +369,7 @@ test('with no email set up, the log says why no code came, and the caller gets t
   expect(await (await client(deps).post('/signin/email', { email: 'nobody@example.com' })).json()).toEqual({ ok: true })
   expect(logs.at(-1)).toContain('none for nobody@example.com, because no active account has that email')
   for (let i = 0; i < MAX_CODES_PER_HOUR; i++) await client(deps).post('/signin/email', { email: 'ada@example.com' })
-  expect(logs.filter((l) => l.startsWith('AI Gateway sign-in code for ada@example.com'))).toHaveLength(MAX_CODES_PER_HOUR)
+  expect(logs.filter((l) => l.startsWith('OpenGateway sign-in code for ada@example.com'))).toHaveLength(MAX_CODES_PER_HOUR)
   expect(await (await client(deps).post('/signin/email', { email: 'ada@example.com' })).json()).toEqual({ ok: true })
   expect(logs.at(-1)).toContain(`because ${MAX_CODES_PER_HOUR} codes were already sent in the last hour`)
 })

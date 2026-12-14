@@ -57,7 +57,7 @@ The session lives only in `session.json` (mode 0600). The tool refuses an `http:
 
 ## Read this: sign-in codes can be printed to the server log
 
-If no email sender is set up, the gateway prints each email sign-in code to the server log: `AI Gateway sign-in code for <email>: ABCD-EFGH`. The first-run setup code is also printed there. This is how the first admin gets in with no email.
+If no email sender is set up, the gateway prints each email sign-in code to the server log: `OpenGateway sign-in code for <email>: ABCD-EFGH`. The first-run setup code is also printed there. This is how the first admin gets in with no email.
 
 **Anyone who can read the server log can then sign in as any user whose email address they know**, including an admin. The log may be visible to your host's support staff, to a log service, or to every engineer on a shared cluster. Before you give anyone access to the log, set up an email sender, or set up single sign-on. Both are in [configuration.md](configuration.md) and [sign-in.md](sign-in.md). The setup code works once, and only until the first admin exists.
 

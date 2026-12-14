@@ -592,7 +592,7 @@ function onRetryUnusual() { void loadUnusual() }
     <div class="cfg">
       <header class="title-row">
         <div>
-          <div class="kicker">AI Gateway · {{ t('Watch') }}</div>
+          <div class="kicker">OpenGateway · {{ t('Watch') }}</div>
           <h1 class="page-title">{{ t('Alerts and limits') }}</h1>
           <p class="sub">
             {{ finding }}

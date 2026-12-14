@@ -68,8 +68,8 @@ describe('evaluateUnusual', () => {
     await spend(deps, inHour(0), 20)
     expect(await evaluateUnusual(deps, FROM)).toEqual({ alerts: 2, emails: 2 })
     expect(mail.sent.map((m) => m.subject).sort()).toEqual([
-      '[AI Gateway] Unusual spend: app billing.invoices',
-      '[AI Gateway] Unusual spend: caller bot-a',
+      '[OpenGateway] Unusual spend: app billing.invoices',
+      '[OpenGateway] Unusual spend: caller bot-a',
     ])
     const m = mail.sent.find((x) => x.subject.endsWith('app billing.invoices'))!
     expect(m.from).toBe(FROM)

@@ -204,7 +204,7 @@ export function providerKeyRejectedEmail(provider: string, keyLabel: string, err
   while (base && base.endsWith('/')) base = base.slice(0, -1)
   const url = base ? `${base}/admin/models?tab=keys` : null
   return {
-    subject: `[AI Gateway] ${provider} rejected a key`,
+    subject: `[OpenGateway] ${provider} rejected a key`,
     ...renderEmail({
       kicker: 'KEY REJECTED', title: `${provider} rejected a key`,
       blocks: [
@@ -212,7 +212,7 @@ export function providerKeyRejectedEmail(provider: string, keyLabel: string, err
         ...(errorText ? [{ kind: 'note' as const, text: errorText }] : []),
         ...(url ? [{ kind: 'button' as const, label: 'Open Models > Keys', href: url }] : []),
       ],
-      footer: { host: base ? new URL(base).host : null, recipient: to.length === 1 ? to[0]! : `${to[0]} and ${to.length - 1} more`, reason: 'You are receiving this because a provider key this AI Gateway uses started failing.' },
+      footer: { host: base ? new URL(base).host : null, recipient: to.length === 1 ? to[0]! : `${to[0]} and ${to.length - 1} more`, reason: 'You are receiving this because a provider key this OpenGateway uses started failing.' },
     }),
   }
 }

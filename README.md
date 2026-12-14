@@ -12,37 +12,21 @@ You install it once, in your own Cloudflare account or on any server. It takes a
 - **Developers, apps and features** that call it. Each one gets its own access key and never sees the provider key.
 - **Finance or managers** who read the dashboard and get the alert emails.
 
-## Set it up in five minutes (Cloudflare)
+## Set it up for your company
 
-You need a free Cloudflare account and a key from your AI provider. If you do not have a provider yet, [OpenRouter](https://openrouter.ai/settings/keys) gives one key for most AI models.
+Plan about a day for the steps below, then one app at a time after that. This covers Cloudflare, the fastest path. For Docker, a plain VM, Railway, Vercel, AWS, Google Cloud, Azure or Fly.io, see [docs/hosts/](docs/hosts/) and come back here after step 1.
 
-1. Click this button, then click **Deploy** on Cloudflare's page. Nothing needs to be typed there.
+### 1. Deploy
 
-   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/titusdecali/ai-gateway)
+Click this button, then click **Deploy** on Cloudflare's page. Nothing needs to be typed there.
 
-2. When Cloudflare says your Worker is live, click **Visit**. The setup page opens. Do the next steps within an hour. After that, setup asks for a code from the Worker's log, so a stranger cannot take over your gateway.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/titusdecali/OpenGateway)
 
-3. **Create your account.** Type your name and email. Press **Suggest a strong password** and let your browser save it. Then press **Create account**.
+The button copies the repository into your own GitHub account, builds the dashboard, creates the database the gateway uses, and deploys it as a Cloudflare Worker. It asks for no secrets: with none set, the gateway makes its own encryption key on first start and keeps it in that database. It does not set up email, a custom domain, or single sign-on; those are steps 6 and 7 below.
 
-   ![Step 1: create your account](docs/screenshots/setup-1-claim.jpg)
+This exact button has not yet been proven to work end to end (see "What has been tested for real" below). If it fails partway, [docs/hosts/cloudflare.md](docs/hosts/cloudflare.md) has the same steps by hand with `wrangler`.
 
-4. **Add your AI provider key.** Pick your provider, open the **Get a key** link, create a key there, and paste it. The gateway stores it encrypted and never shows it again.
-
-   ![Step 2: add your AI provider key](docs/screenshots/setup-2-key-filled.jpg)
-
-5. **Choose the models your team can use.** **Allow all models** is the simple choice. **Choose models** lets you turn models on one by one.
-
-   ![Step 3: choose the models](docs/screenshots/setup-3-models.jpg)
-
-6. **Connect your first app.** Give it a name, such as "Website chat", and press **Create app and send a test message**. You get an access key and the gateway address. Paste both into any app that asks for an OpenAI key and address, or give them to whoever builds the app. The app gets a $20 monthly spending limit, which you can change.
-
-   ![Step 4: connect your first app](docs/screenshots/setup-5-done.jpg)
-
-7. Press **Go to your dashboard**. Every call your apps make now shows up there with its cost.
-
-The screenshots come from a test gateway, so they show a test provider instead of OpenRouter.
-
-### Prefer Docker or your own server?
+Prefer Docker or your own server?
 
 ```
 cd deploy
@@ -52,47 +36,179 @@ openssl rand -hex 24      # paste into POSTGRES_PASSWORD in deploy/.env
 docker compose up -d --build
 ```
 
-Then open http://localhost:8787 within an hour and follow the same four steps. The full guide is [docs/hosts/docker.md](docs/hosts/docker.md). Guides for [a plain VM](docs/hosts/vm.md), [Railway](docs/hosts/railway.md), [Vercel](docs/hosts/vercel.md), [AWS](docs/hosts/aws.md), [Google Cloud](docs/hosts/gcp.md), [Azure](docs/hosts/azure.md) and [Fly.io](docs/hosts/fly.md) follow the same pattern.
+Then open http://localhost:8787 and follow the same steps below. Full guide: [docs/hosts/docker.md](docs/hosts/docker.md).
 
-Want a coding agent to do the setup? Paste [SETUP_PROMPT.md](SETUP_PROMPT.md) into it. It stops and hands you every secret.
+### 2. Claim the first account
 
-## What you can do in the dashboard
+When Cloudflare says your Worker is live, click **Visit**. Do this within an hour of deploying: for that hour, the first person who opens the page becomes the owner, no code needed. After that hour it asks for a one-time code instead, printed to the Worker's log ([docs/hosts/cloudflare.md](docs/hosts/cloudflare.md) says where to read it).
 
-**See every call.** The Calls page lists each call: which app made it, the model that answered, how much text it used, and what it cost. Open a call to see the details, including any backup model the gateway switched to.
+Type your name and email. Press **Suggest a strong password** and let your browser save it, then press **Create account**.
 
-![The Calls page with one call opened](docs/screenshots/page-logs-detail.jpg)
+![Step 1: create your account](docs/screenshots/setup-1-claim.jpg)
 
-**Give each app its own access key, with a spending limit.** The Access page adds an app the same way setup does, and shows every key with how much of its limit it has used.
+### 3. Add your AI provider key
 
-![Access keys and their spending limits](docs/screenshots/page-access-tokens.jpg)
+Pick a provider, open its **Get a key** link, create a key there, and paste it in. The gateway stores it encrypted and never shows it again. If you have no provider yet, [OpenRouter](https://openrouter.ai/settings/keys) gives one key that reaches most AI models.
 
-**Pick how apps choose models.** Each app asks for a model choice, such as Cheapest or Fast and smart. The gateway picks the best allowed model that fits, and switches to a backup if one fails.
+![Step 2: add your AI provider key](docs/screenshots/setup-2-key-filled.jpg)
 
-![Model choices](docs/screenshots/page-models-tiers.jpg)
+### 4. Choose the models your team can use
 
-**Get an email before spending gets out of hand.** Alerts email you when spending passes an amount you set. A spending limit also blocks calls until the next day or month, and shows how much of it is used. Emails need an email service, Resend or Postmark. Add it on the **Settings** page: paste its key and a From address, and press **Save and send a test email** to see one arrive. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
+**Allow all models** is the simple choice. **Choose models** lets you turn them on one by one.
 
-![Alerts and spending limits](docs/screenshots/page-alerts.jpg)
+![Step 3: choose the models](docs/screenshots/setup-3-models.jpg)
 
-The dashboard works on phones and in Korean and English.
+### 5. Connect your first app
+
+Give it a name, such as "Website chat", and press **Create app and send a test message**.
+
+![Step 4: connect your first app](docs/screenshots/setup-4-app.jpg)
+
+You get an access key and the gateway's address. Paste both into any app that asks for an OpenAI key and address, or give them to whoever builds the app. The app gets a $20 monthly spending limit, which you can change.
 
 <img src="docs/screenshots/setup-5-done-phone.jpg" alt="Setup on a phone" width="260">
 
-**Ask about your usage.** Press **Ask** (or `/`) on any page and type a question, such as "What did we spend this week, by app?". The answer comes with a chart when that helps. It uses your own provider keys, and an admin turns it on in **Settings**. See [docs/dashboard.md](docs/dashboard.md).
+### 6. Set up email
+
+Without an email sender, sign-in codes and alerts print to the server log instead of reaching anyone's inbox, which does not scale past you. Pick one path:
+
+| Path | What it takes | Where |
+|---|---|---|
+| Resend or Postmark | A key and a From address. No redeploy. | Dashboard, **Settings** > Email: pick one, paste the key and From address, press **Save and send a test email**. If it fails, the dashboard names the real reason (a wrong key, or a From address not verified at that service) and the fix. |
+| Cloudflare's own email | No key, but a From domain onboarded for sending, and a redeploy. On the free Workers plan it can only email addresses verified in your Cloudflare account; any address needs Workers Paid. | Cloudflare dashboard, Email Service > Email Sending, then uncomment `send_email` in `wrangler.jsonc` and redeploy. |
+| Amazon SES, or SMTP on a non-Workers host | Environment variables or Worker secrets, no dashboard UI. | [docs/configuration.md](docs/configuration.md). |
+
+Resend or Postmark is the easiest path on Cloudflare: it needs no edit to `wrangler.jsonc` and no redeploy. See [docs/hosts/cloudflare.md](docs/hosts/cloudflare.md) for the exact Cloudflare email steps.
+
+### 7. Add your team
+
+Add each person on **Access > People**, with one of three roles: `viewer` (finance and managers, reads the dashboard), `engineer` (calls the gateway, makes their own short-lived tokens), or `admin` (manages keys, caps, rules, and users). With email set up, adding someone sends an invite; without it, the dashboard shows you the invite to send yourself.
+
+![The invite email a new person gets, with a button to open OpenGateway](docs/screenshots/email-invite.jpg)
+![The People tab: who can sign in, their role, and whether they have signed in yet](docs/screenshots/page-access-people.jpg)
+
+People sign in with an email code, a password, or single sign-on. Everyone has a **Your account** panel under their name in the sidebar to set or change a password; right after an email-code sign-in, you can set one there with no old password needed, for 10 minutes. For Google, Microsoft, or Okta, press **Set up** next to the provider on the Settings page. See [docs/sign-in.md](docs/sign-in.md).
+
+![The Your account panel: name, email, role, and the password form](docs/screenshots/account-panel.jpg)
+
+### 8. Set spending caps and alerts for the whole business
+
+The $20 limit from step 5 covers only that one app. On **Alerts and limits**, add a cap or an alert for the whole business, for a namespace, or for a person, and say who gets the email. Also set a spending limit in each provider's own account; [the honest limit](#the-honest-limit) below says why. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
+
+### Checklist
+
+- [ ] The Worker, or your container, is live and reachable over HTTPS.
+- [ ] You are signed in as the first admin.
+- [ ] At least one provider key is active.
+- [ ] Email sends, or you have accepted that sign-in codes print to the log for now.
+- [ ] Your team is added, each with a role.
+- [ ] A spending cap exists for the whole business, not just the first app.
+- [ ] The first app's test call shows up on **Calls**.
+
+Read [the honest limit](#the-honest-limit) below before you hand out access keys.
+
+## Use it in your app
+
+In the API, an app is a namespace, an access key is a gateway token, and a model choice is a tier.
+
+Say one product calls AI from three parts: a support chat widget, a script that reads invoices, and a nightly report. Give each its own namespace, its own access key, and its own spending limit, so one runaway part cannot spend another part's budget, and the dashboard can tell them apart.
+
+On **Access > Apps**, add `support.chat`, `invoices.reader`, and `reports.nightly`. On **Access > Access keys**, make one key per app: `support.chat` allowed `fast-cheap` and `fast-smart`; `invoices.reader` allowed only `smartest`, since it runs rarely; `reports.nightly` pinned to one exact model. Each key is shown once; store it where that part already keeps its other secrets. Each key's form links to **Alerts and limits**, where you give it a spending limit: $5 a day and $100 a month for `support.chat`, $2 a month for `invoices.reader`, $20 a month for `reports.nightly`.
+
+### Call it
+
+Any OpenAI-compatible client works: point its base URL at the gateway's address, use the access key as the API key, and pass a model choice instead of a model name. A key that allows only one app, like the three above, needs no other header.
+
+curl:
+
+```
+curl https://gateway.example.com/v1/chat/completions \
+  -H "Authorization: Bearer gw_..." -H "Content-Type: application/json" \
+  -d '{"model":"fast-cheap","messages":[{"role":"user","content":"Say hi in five words."}]}'
+```
+
+TypeScript:
+
+```ts
+import OpenAI from 'openai'
+
+const gateway = new OpenAI({
+  apiKey: process.env.GW_TOKEN,
+  baseURL: 'https://gateway.example.com/v1',
+})
+
+const answer = await gateway.chat.completions.create({
+  model: 'fast-cheap',
+  messages: [{ role: 'user', content: 'Say hi in five words.' }],
+})
+console.log(answer.choices[0].message.content)
+```
+
+Python:
+
+```python
+import os
+from openai import OpenAI
+
+gateway = OpenAI(
+    api_key=os.environ["GW_TOKEN"],
+    base_url="https://gateway.example.com/v1",
+)
+answer = gateway.chat.completions.create(
+    model="fast-cheap",
+    messages=[{"role": "user", "content": "Say hi in five words."}],
+)
+print(answer.choices[0].message.content)
+```
+
+A key that allows more than one app also needs the header `X-GW-Namespace`. [docs/envelope.md](docs/envelope.md) has the gateway's own request format, the full header list, and both endpoints.
+
+### Model choice or exact model
+
+A tier such as `fast-cheap` lets the gateway pick the best model that fits and fall back to another if the first one fails. Pin an exact model, from `GET /v1/models`, only when the app needs that one model by name; a pinned model has no fallback. The example above shows both: `support.chat` picks by tier, `reports.nightly` is pinned.
+
+### Streaming
+
+Set `"stream": true` in the request body, or use the SDK's own streaming call, to get the answer as it is written. Fallback to another model happens only before the first byte arrives; a provider failure after that ends the stream, and the caller sends a new request to try again. See [docs/envelope.md](docs/envelope.md#streaming).
+
+### When it says no
+
+Every error comes back with a `code`, a `message`, and a `fix`. The ones an app is most likely to hit:
+
+| What happens | Code | What to do |
+|---|---|---|
+| `invoices.reader` passes its $2 monthly limit | `budget_exceeded` | Wait for the reset the message names, or ask an admin to raise the cap. |
+| `reports.nightly`'s pinned model is retired or not on that key | `model_not_allowed` | Ask an admin to update the pin, or switch it to a tier. |
+| A content rule stops the call | `rule_blocked` | Change the request, or ask an admin about the rule. |
+
+The full list, with every other code, is in [docs/envelope.md](docs/envelope.md#errors).
+
+### See all AI usage
+
+**Overview**, shown at the top of this page, answers "what did we spend, and where did it go": totals, the change against the period before, and spend by app, by caller, and by model.
+
+**Calls** lists every call: which app, which model answered, how much it cost, and every model it tried first.
+
+![The Calls page](docs/screenshots/page-logs.jpg)
+![The Calls page with one call opened](docs/screenshots/page-logs-detail.jpg)
+
+**Access > Access keys** shows every key with how much of its limit it has used.
+
+![Access keys and their spending limits](docs/screenshots/page-access-tokens.jpg)
+
+**Models > Model choice** shows which model each tier picks right now, and its fallbacks.
+
+![Model choices](docs/screenshots/page-models-tiers.jpg)
+
+**Alerts and limits** is where the business-wide caps and alerts from above live, with their history.
+
+![Alerts and spending limits](docs/screenshots/page-alerts.jpg)
+
+**Ask** (press it, or `/`, on any page) answers a question such as "what did we spend this week, by app?", with a chart when that helps. It costs a small AI call of its own, logged under `gateway.insights`, and an admin turns it on in Settings. See [docs/dashboard.md](docs/dashboard.md).
 
 ![Ask: a question answered with a chart](docs/screenshots/page-ask.jpg)
 
-## For developers
-
-Your app sends calls to the gateway's address with its access key. Any OpenAI-compatible client works: point its base URL at the gateway and add two headers for the app and the model choice. The setup page shows example code in curl, TypeScript and Python, and [docs/envelope.md](docs/envelope.md) has the full request format.
-
-```
-curl https://your-gateway.workers.dev/v1/run \
-  -H "Authorization: Bearer gw_..." -H "Content-Type: application/json" \
-  -d '{"envelope_version":"1","namespace":"website-chat","tier":"cheapest","request_id":"'"$(uuidgen)"'","input":{"messages":[{"role":"user","content":"Say hi"}]}}'
-```
-
-In the API, an app is called a namespace, an access key is a gateway token, and a model choice is a tier.
+The dashboard works on phones, and in Korean and English.
 
 ## How it fits together
 
@@ -163,7 +279,7 @@ Calling and using the gateway:
 
 Running and setting it up:
 
-- [docs/integrating.md](docs/integrating.md): the steps to bring the gateway into a company, from install to every app calling through it.
+- [docs/integrating.md](docs/integrating.md): planning advice for a company with more than one app: naming namespaces, owning tokens, and removing old provider keys once everyone has moved over.
 - [docs/dashboard.md](docs/dashboard.md): the Overview page, written reports, Korean and English, and the theme.
 - [docs/configuration.md](docs/configuration.md): environment variables, first-time setup, keys, namespaces, users, tokens.
 - [docs/sign-in.md](docs/sign-in.md): the setup code, email codes, and single sign-on.

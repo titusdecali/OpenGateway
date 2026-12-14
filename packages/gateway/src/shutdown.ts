@@ -45,7 +45,7 @@ export function createShutdown(o: ShutdownOptions): () => Promise<void> {
   const timeoutMs = o.timeoutMs ?? SHUTDOWN_TIMEOUT_MS
   let running: Promise<void> | null = null
   return () => running ??= (async () => {
-    console.log('AI Gateway is shutting down. It finishes open requests first.')
+    console.log('OpenGateway is shutting down. It finishes open requests first.')
     o.stopTimers?.()
     const closed = new Promise<void>((resolve) => { o.server.close(() => resolve()) })
     o.server.closeIdleConnections?.()

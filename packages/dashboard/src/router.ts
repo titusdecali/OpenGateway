@@ -70,7 +70,7 @@ export function createAppRouter() {
     }
   })
   router.afterEach((to) => {
-    document.title = to.meta.title ? `${t(to.meta.title)} · AI Gateway` : 'AI Gateway'
+    document.title = to.meta.title ? `${t(to.meta.title)} · OpenGateway` : 'OpenGateway'
   })
   setUnauthorizedHandler(() => {
     void refreshState().finally(() => {

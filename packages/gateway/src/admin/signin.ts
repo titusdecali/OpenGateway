@@ -1,3 +1,4 @@
+import { utc } from '../alerts/message'
 import type { Db } from '../db/types'
 import { renderEmail } from '../email/layout'
 import type { Deps } from '../pipeline'
@@ -17,7 +18,7 @@ import { normalizeCode, normalizeEmail, randomCode, randomValue } from './sessio
  */
 export function signinCodeEmail(code: string, minutes: number, email: string, host: string | null) {
   return {
-    subject: `[AI Gateway] Your sign-in code: ${code}`,
+    subject: `[OpenGateway] Your sign-in code: ${code}`,
     ...renderEmail({
       kicker: 'SIGN-IN CODE', title: 'Your sign-in code',
       blocks: [
@@ -27,7 +28,25 @@ export function signinCodeEmail(code: string, minutes: number, email: string, ho
         { kind: 'note', text: `Your sign-in code is ${code}. It works once and for ${minutes} minutes.` },
         { kind: 'note', text: 'If you did not ask for it, ignore this email.' },
       ],
-      footer: { host, recipient: email, reason: 'You are receiving this because someone asked to sign in to AI Gateway with this email address.' },
+      footer: { host, recipient: email, reason: 'You are receiving this because someone asked to sign in to OpenGateway with this email address.' },
+    }),
+  }
+}
+
+/**
+ * Sent after PUT /me/password succeeds, so a password change made with a stolen session or code is
+ * never silent. The send itself never blocks or fails the change: the caller runs it through `deps.defer`.
+ */
+export function passwordChangedEmail(whenMs: number, to: string, host: string | null) {
+  return {
+    subject: '[OpenGateway] Your password was changed',
+    ...renderEmail({
+      kicker: 'PASSWORD CHANGED', title: 'Your password was changed',
+      blocks: [
+        { kind: 'facts', rows: [{ label: 'When', value: utc(whenMs) }] },
+        { kind: 'note', text: 'If this was not you, sign in with an email code and change it, or ask an admin to turn your sign-in off.' },
+      ],
+      footer: { host, recipient: to, reason: 'You are receiving this because your OpenGateway password was changed.' },
     }),
   }
 }
@@ -129,17 +148,18 @@ export async function useSetupCode(deps: CodeDeps, typed: string): Promise<boole
 // Wrong password tries and wrong code tries are counted apart, each per email AND client address. A stranger's
 // wrong tries then lock only that stranger out, and a correct emailed code works whatever the password count is.
 // Control characters cannot be in an email (the input check refuses them), so a line break splits the parts safely.
-const triesKey = (kind: 'pw' | 'code', email: string, client: string) => `${kind}\n${email}\n${client}`
+// Exported so PUT /me/password can count a wrong "current password" the same way as a wrong /signin/password try.
+export const triesKey = (kind: 'pw' | 'code', email: string, client: string) => `${kind}\n${email}\n${client}`
 /** Used when a caller passes no client address (tests, scripts). All such callers share one count. */
 const NO_CLIENT = 'unknown'
 
-async function countWrongTries(deps: CodeDeps, key: string): Promise<number> {
+export async function countWrongTries(deps: CodeDeps, key: string): Promise<number> {
   const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
     .where('email', '=', key).where('purpose', '=', 'wrong_try').where('created_at', '>', deps.now() - SIGNIN_CODE_TTL_MS).executeTakeFirst()
   return Number(wrong?.n ?? 0)
 }
 
-async function noteWrongTry(deps: CodeDeps, key: string): Promise<void> {
+export async function noteWrongTry(deps: CodeDeps, key: string): Promise<void> {
   const now = deps.now()
   await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email: key, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
 }
@@ -158,7 +178,7 @@ export function logUnknownOnce(email: string, now: number): void {
   unknownLogged.delete(email)
   unknownLogged.set(email, now)
   if (unknownLogged.size > MAX_UNKNOWN_LOGGED) unknownLogged.delete(unknownLogged.keys().next().value!)
-  console.log(`AI Gateway sign-in code: none for ${email}, because no active account has that email.`)
+  console.log(`OpenGateway sign-in code: none for ${email}, because no active account has that email.`)
 }
 
 /**
@@ -183,7 +203,7 @@ async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailF
   const recent = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
     .where('email', '=', email).where('purpose', '=', 'signin').where('created_at', '>', now - HOUR_MS).executeTakeFirst()
   if (Number(recent?.n ?? 0) >= MAX_CODES_PER_HOUR) {
-    console.log(`AI Gateway sign-in code: none for ${email}, because ${MAX_CODES_PER_HOUR} codes were already sent in the last hour.`)
+    console.log(`OpenGateway sign-in code: none for ${email}, because ${MAX_CODES_PER_HOUR} codes were already sent in the last hour.`)
     return
   }
 
@@ -193,17 +213,17 @@ async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailF
   // Read once: on Node the shared deps can change (an admin removes the email service) while the send runs.
   const sender = deps.email
   if (!sender || !deps.emailFrom) {
-    console.log(`AI Gateway sign-in code for ${email}: ${shown} (email is not set up, so the code is printed here)`)
+    console.log(`OpenGateway sign-in code for ${email}: ${shown} (email is not set up, so the code is printed here)`)
     return
   }
   const minutes = SIGNIN_CODE_TTL_MS / 60_000
   try {
     await sender.send({ from: deps.emailFrom, to: [email], ...signinCodeEmail(shown, minutes, email, deps.publicUrl ? new URL(deps.publicUrl).host : null) })
-    console.log(`AI Gateway sign-in code: emailed to ${email} through ${sender.name}.`)
+    console.log(`OpenGateway sign-in code: emailed to ${email} through ${sender.name}.`)
   } catch (e) {
     // The caller got its answer already. The code goes to the log, as when email is not set up, so the operator
     // can pass it on: a person with no password has no other way in. An EmailError message is a status or an error code.
-    console.error(`AI Gateway sign-in code for ${email}: ${shown} (the email failed: ${e instanceof Error ? e.message : 'unknown error'})`)
+    console.error(`OpenGateway sign-in code for ${email}: ${shown} (the email failed: ${e instanceof Error ? e.message : 'unknown error'})`)
   }
 }
 

@@ -56,17 +56,17 @@ const HOW_TO_SIGN_IN = 'Choose "Sign in with an email code" and a one-time code 
  */
 export function inviteEmail(inviter: string, role: keyof typeof ROLE_TEXT, to: string, address: string, note?: string | null) {
   return {
-    subject: `[AI Gateway] ${inviter} added you`,
+    subject: `[OpenGateway] ${inviter} added you`,
     ...renderEmail({
       kicker: 'INVITE', title: `${inviter} added you`,
       blocks: [
-        { kind: 'paragraph', text: `You're added as ${ROLE_TEXT[role]} on your team's AI Gateway.` },
+        { kind: 'paragraph', text: `You're added as ${ROLE_TEXT[role]} on your team's OpenGateway.` },
         ...(note ? [{ kind: 'note' as const, text: `Note from ${inviter}: ${note}` }] : []),
-        { kind: 'button', label: 'Open AI Gateway', href: `${address}${START_PATH[role]}` },
+        { kind: 'button', label: 'Open OpenGateway', href: `${address}${START_PATH[role]}` },
         { kind: 'note', text: START_SENTENCE[role] },
         { kind: 'note', text: HOW_TO_SIGN_IN },
       ],
-      footer: { host: new URL(address).host, recipient: to, reason: 'You are receiving this because an admin added you to this AI Gateway.' },
+      footer: { host: new URL(address).host, recipient: to, reason: 'You are receiving this because an admin added you to this OpenGateway.' },
     }),
   }
 }
@@ -78,7 +78,7 @@ export function inviteEmail(inviter: string, role: keyof typeof ROLE_TEXT, to: s
  */
 export function inviteFallbackMessage(role: keyof typeof ROLE_TEXT, inviter: string, address: string, note?: string | null): string {
   return [
-    `You're added as ${ROLE_TEXT[role]} on your team's AI Gateway.`,
+    `You're added as ${ROLE_TEXT[role]} on your team's OpenGateway.`,
     ...(note ? [`Note from ${inviter}: ${note}`] : []),
     `Sign in at ${address}${START_PATH[role]}. ${START_SENTENCE[role]}`,
     HOW_TO_SIGN_IN,
@@ -94,7 +94,7 @@ function tokenOwnerMessage(maker: string, label: string, namespaces: string[]): 
 export function tokenOwnerEmail(maker: string, label: string, namespaces: string[], to: string, address: string) {
   const apps = namespaces.length === 1 && namespaces[0] === '*' ? 'every app' : namespaces.join(', ')
   return {
-    subject: `[AI Gateway] ${maker} made an access key you own`,
+    subject: `[OpenGateway] ${maker} made an access key you own`,
     ...renderEmail({
       kicker: 'ACCESS KEY', title: `${maker} made an access key`,
       blocks: [
@@ -114,7 +114,7 @@ function tokenRevokedMessage(revoker: string, label: string): string {
 /** The email a key's holder (a person's own key) or owner (an agent key) gets when someone else revokes it. */
 export function tokenRevokedEmail(revoker: string, label: string, to: string, address: string) {
   return {
-    subject: `[AI Gateway] ${revoker} revoked an access key`,
+    subject: `[OpenGateway] ${revoker} revoked an access key`,
     ...renderEmail({
       kicker: 'ACCESS KEY', title: `${revoker} revoked an access key`,
       blocks: [
@@ -138,7 +138,7 @@ export function grantChangedEmail(by: string, g: { allowedNamespaces: string[]; 
   const apps = g.allowedNamespaces.length === 1 && g.allowedNamespaces[0] === '*' ? 'every app' : g.allowedNamespaces.join(', ')
   const tiers = g.allowedTiers ? g.allowedTiers.join(', ') : 'every model choice'
   return {
-    subject: `[AI Gateway] ${by} changed what your access keys may use`,
+    subject: `[OpenGateway] ${by} changed what your access keys may use`,
     ...renderEmail({
       kicker: 'ACCESS CHANGED', title: 'What your access keys may use changed',
       blocks: [
@@ -154,14 +154,14 @@ export function grantChangedEmail(by: string, g: { allowedNamespaces: string[]; 
 /** The email, or the message-to-copy text, a person gets when an admin turns their sign-in off or on, or changes their role. */
 export function personChangedEmail(by: string, changeText: string, to: string, address: string, includeButton: boolean) {
   return {
-    subject: `[AI Gateway] ${by} changed your access`,
+    subject: `[OpenGateway] ${by} changed your access`,
     ...renderEmail({
       kicker: 'ACCESS CHANGED', title: `${by} changed your access`,
       blocks: [
         { kind: 'paragraph', text: changeText },
-        ...(includeButton ? [{ kind: 'button' as const, label: 'Open AI Gateway', href: address }] : []),
+        ...(includeButton ? [{ kind: 'button' as const, label: 'Open OpenGateway', href: address }] : []),
       ],
-      footer: { host: new URL(address).host, recipient: to, reason: `You are receiving this because ${by} changed your access to AI Gateway.` },
+      footer: { host: new URL(address).host, recipient: to, reason: `You are receiving this because ${by} changed your access to OpenGateway.` },
     }),
   }
 }
@@ -233,7 +233,7 @@ export const accessRoutes = (deps: Deps) => (app: AdminApp): void => {
       await sender.send({ from: deps.emailFrom, to: [to.email], ...build() })
       return { notice: 'sent', message }
     } catch (e) {
-      console.error(`AI Gateway email to ${to.email} was not emailed: ${e instanceof Error ? e.message : 'unknown error'}`)
+      console.error(`OpenGateway email to ${to.email} was not emailed: ${e instanceof Error ? e.message : 'unknown error'}`)
       return { notice: 'failed', message }
     }
   }
@@ -250,7 +250,7 @@ export const accessRoutes = (deps: Deps) => (app: AdminApp): void => {
       await sender.send({ from: deps.emailFrom, to: [to.email], ...inviteEmail(inviter, to.role, to.email, address, note) })
       return { invite: 'sent', message }
     } catch (e) {
-      console.error(`AI Gateway invite to ${to.email} was not emailed: ${e instanceof Error ? e.message : 'unknown error'}`)
+      console.error(`OpenGateway invite to ${to.email} was not emailed: ${e instanceof Error ? e.message : 'unknown error'}`)
       return { invite: 'failed', message }
     }
   }
@@ -312,7 +312,7 @@ export const accessRoutes = (deps: Deps) => (app: AdminApp): void => {
       await sender.send({ from: deps.emailFrom, to: [before.email], ...personChangedEmail(by, message, before.email, dashboardAddress(c), !turnedOff) })
       return { notice: 'sent', message }
     } catch (e) {
-      console.error(`AI Gateway access-change email to ${before.email} was not emailed: ${e instanceof Error ? e.message : 'unknown error'}`)
+      console.error(`OpenGateway access-change email to ${before.email} was not emailed: ${e instanceof Error ? e.message : 'unknown error'}`)
       return { notice: 'failed', message }
     }
   }

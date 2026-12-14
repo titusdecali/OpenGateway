@@ -367,7 +367,7 @@ export default {
   "Sent to {email}.": "{email}(으)로 보냈습니다.",
   "The email did not go out. The server log says why.": "이메일이 발송되지 않았습니다. 이유는 서버 로그에 있습니다.",
   "Email is not set up. Set it up in Settings.": "이메일이 설정되지 않았습니다. 설정에서 설정하세요.",
-  "Sign in to our AI Gateway at {address} with {email}. You get a one-time sign-in code.": "{address}에서 {email}(으)로 AI Gateway에 로그인하세요. 일회용 로그인 코드를 받습니다.",
+  "Sign in to our OpenGateway at {address} with {email}. You get a one-time sign-in code.": "{address}에서 {email}(으)로 OpenGateway에 로그인하세요. 일회용 로그인 코드를 받습니다.",
   "Their access key limits were not saved. Open them in the list to set them.": "접근 키 범위가 저장되지 않았습니다. 목록에서 이 사람을 열어 설정하세요.",
   "An app or feature": "앱 또는 기능",
   "Set a spending limit for this key": "이 키의 지출 한도 설정",

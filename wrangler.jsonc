@@ -36,6 +36,6 @@
   // GW_MASTER_KEY (required), RESEND_API_KEY or POSTMARK_SERVER_TOKEN, OIDC_* client secrets, CRON_SECRET.
   "vars": {
     // "PUBLIC_URL": "https://ai-gateway.example.workers.dev",
-    // "EMAIL_FROM": "AI Gateway <alerts@example.com>"
+    // "EMAIL_FROM": "OpenGateway <alerts@example.com>"
   }
 }

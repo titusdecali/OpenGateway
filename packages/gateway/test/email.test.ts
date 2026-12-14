@@ -198,7 +198,7 @@ describe('readConfig email variables', () => {
 
 test('Cloudflare sender: named From, and a binding error becomes a safe EmailError', async () => {
   const { cloudflareSender, parseFrom } = await import('../src/email/cloudflare')
-  expect(parseFrom('AI Gateway <noreply@example.com>')).toEqual({ name: 'AI Gateway', email: 'noreply@example.com' })
+  expect(parseFrom('OpenGateway <noreply@example.com>')).toEqual({ name: 'OpenGateway', email: 'noreply@example.com' })
   expect(parseFrom('noreply@example.com')).toBe('noreply@example.com')
   expect(parseFrom('<noreply@example.com>')).toBe('noreply@example.com')
   const failing = cloudflareSender({ send: async () => { throw Object.assign(new Error('secret detail'), { code: 'E_SENDER_DOMAIN_NOT_CONFIGURED' }) } })

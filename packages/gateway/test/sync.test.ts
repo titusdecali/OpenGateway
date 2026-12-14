@@ -249,7 +249,7 @@ describe('syncCatalog: a provider key that starts being rejected', () => {
     // Run 2: the same key starts failing.
     await syncCatalog(deps, { openrouter: failing('openrouter', new SourceError('HTTP 401')) })
     expect(mail.sent).toHaveLength(1)
-    expect(mail.sent[0]).toMatchObject({ from: 'gateway@example.com', to: ['u1@example.com'], subject: '[AI Gateway] openrouter rejected a key' })
+    expect(mail.sent[0]).toMatchObject({ from: 'gateway@example.com', to: ['u1@example.com'], subject: '[OpenGateway] openrouter rejected a key' })
     expect(mail.sent[0]!.text).toContain('main') // the key's label
     expect(mail.sent[0]!.text).toContain('HTTP 401')
     // Run 3: still failing. Already told, so no second email.

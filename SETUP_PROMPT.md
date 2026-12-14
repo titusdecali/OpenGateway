@@ -4,7 +4,7 @@ Paste everything under the line into your coding agent, in a checkout of this re
 
 ---
 
-You are setting up AI Gateway from this repository for me. Follow these steps in order. Use plain words with me. Keep your messages short.
+You are setting up OpenGateway from this repository for me. Follow these steps in order. Use plain words with me. Keep your messages short.
 
 **Secret rule. It beats everything else.**
 - I type every secret myself: the setup code, every provider key, every password, every token. You never ask me to paste a secret into this chat.

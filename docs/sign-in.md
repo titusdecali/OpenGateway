@@ -41,7 +41,7 @@ Limits: at most 5 codes per address per hour. After 5 wrong codes for an address
 If no email sender is set up (on the Settings page, or with `RESEND_API_KEY`, `POSTMARK_SERVER_TOKEN`, `SMTP_URL`, and `SES_REGION` in [configuration.md](configuration.md)), the gateway prints the code to the server log instead:
 
 ```
-AI Gateway sign-in code for dev@example.com: 47GX-2DUJ (email is not set up, so the code is printed here)
+OpenGateway sign-in code for dev@example.com: 47GX-2DUJ (email is not set up, so the code is printed here)
 ```
 
 This lets the first admin in with no email. It also means anyone who can read the server log can sign in as any user. Set up an email sender or single sign-on before you give people access to the log. See [security.md](security.md).
@@ -75,6 +75,17 @@ How it behaves:
 - Any failure at the provider shows `signin_error=provider_error`. The page shows a fixed message. The gateway does not print provider text, because it can hold secrets.
 
 Check it: open `/admin`, click the provider's button, sign in there, and you land on the dashboard. If you land back on the sign-in page with `signin_error=...`, the code names the cause.
+
+## Set or change your password
+
+Every signed-in person, any role, can set or change their own password: open **Your account** from your name at the foot of the sidebar (the menu sheet on a phone), under **Password**.
+
+- No password yet (signed in by email code or single sign-on): set one with nothing else needed. The same rule as setup: at least 10 characters.
+- Already have one: changing it needs the current password, unless you signed in with an email code less than 10 minutes ago. That session proves the inbox, so it can set a new password with no current one, the same path the sign-in page's "Forgot it?" line points to after a wrong-password attempt.
+- Wrong current passwords are counted the same way as a wrong `/signin/password` try: 5 wrong tries lock it for 10 minutes.
+- A successful change ends every other signed-in session of yours (the one you used to make the change stays signed in), and emails you "Your password was changed".
+
+`PUT /admin/api/me/password` takes `{ current?, password }`. `GET /admin/api/me` says `hasPassword` and `canSkipCurrent` so a script can tell whether `current` is needed.
 
 ## Use the admin API from a script
 

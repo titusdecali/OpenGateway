@@ -336,7 +336,7 @@ test('adding a person emails them an invite when email is set up, and says when 
   const invite = sentInvites[0]
   if (!invite) throw new Error('no invite was sent')
   expect(sentInvites).toHaveLength(1)
-  expect(invite).toMatchObject({ from: 'gateway@example.com', subject: '[AI Gateway] Ada added you' })
+  expect(invite).toMatchObject({ from: 'gateway@example.com', subject: '[OpenGateway] Ada added you' })
   expect(invite.text).toContain('as an engineer')
   expect(invite.text).toContain('https://gw.example.com/admin')
   expect(invite.text).toContain('Sign in with an email code')
@@ -623,7 +623,7 @@ test('making an agent key emails its owner, unless the owner made it themselves 
   expect(await json(res)).toMatchObject({ notice: 'sent', message: expect.stringContaining('billing.*') })
   const toE1 = mail.sent.filter((m) => m.to.includes('e1@example.com'))
   expect(toE1).toHaveLength(1)
-  expect(toE1[0]).toMatchObject({ from: 'gateway@example.com', subject: '[AI Gateway] Ada made an access key you own' })
+  expect(toE1[0]).toMatchObject({ from: 'gateway@example.com', subject: '[OpenGateway] Ada made an access key you own' })
   expect(toE1[0]!.text).toContain('support-bot')
   expect(toE1[0]!.text).toContain('billing.*')
 

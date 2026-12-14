@@ -48,7 +48,7 @@ export type EmailBlock =
   | { kind: 'note'; text: string }
 
 export interface EmailParts {
-  /** Names the email after "AI GATEWAY · ", e.g. "INVITE", "SIGN-IN CODE", "ALERT". */
+  /** Names the email after "OPENGATEWAY · ", e.g. "INVITE", "SIGN-IN CODE", "ALERT". */
   kicker: string
   title: string
   blocks: EmailBlock[]
@@ -63,11 +63,7 @@ export interface EmailParts {
   }
 }
 
-// Geist is not web-loaded, so most inboxes fall back to a system sans font there. In that fallback,
-// a capital "AI" in running sans text reads as a lowercase "l" ("Al Gateway"). Wrapping just the "AI"
-// in the mono font (whose capital I has a clear form) fixes it without touching the rest of the words.
-const AI_GATEWAY_HTML = (mono: string) => `<span style="font-family:${mono}">AI</span> Gateway`
-const esc = (s: string) => escapeHtml(s).replace(/\n/g, '<br>').replace(/AI Gateway/g, AI_GATEWAY_HTML(FONT_MONO))
+const esc = (s: string) => escapeHtml(s).replace(/\n/g, '<br>')
 const tr = (html: string) => `<tr><td>${html}</td></tr>`
 
 function blockHtml(b: EmailBlock): string {
@@ -110,8 +106,8 @@ function blockText(b: EmailBlock): string {
 export function renderEmail(parts: EmailParts): { html: string; text: string } {
   const preheader = parts.preheader ?? parts.title
   const statusLine = parts.footer.host
-    ? `AI Gateway · ${parts.footer.host} · sent to ${parts.footer.recipient}`
-    : `AI Gateway · sent to ${parts.footer.recipient}`
+    ? `OpenGateway · ${parts.footer.host} · sent to ${parts.footer.recipient}`
+    : `OpenGateway · sent to ${parts.footer.recipient}`
 
   const html = `<!doctype html>
 <html lang="en">
@@ -136,7 +132,7 @@ body{margin:0;padding:0;width:100%!important;background:${GROUND};}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${GROUND};"><tr><td align="center" style="padding:40px 16px;">
 <table role="presentation" width="${CARD_WIDTH}" cellpadding="0" cellspacing="0" class="pl-full" style="width:${CARD_WIDTH}px;max-width:${CARD_WIDTH}px;background:${SURFACE};border:1px solid ${INK};"><tr><td class="pl-pad" style="padding:28px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-<tr><td style="padding:0 0 16px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="16" height="16" bgcolor="${BUTTON_BG}" style="font-size:0;line-height:0;">&nbsp;</td><td style="padding-left:10px;font:11px/16px ${FONT_MONO};letter-spacing:0.08em;color:${TEXT};">AI GATEWAY &middot; ${escapeHtml(parts.kicker)}</td></tr></table></td></tr>
+<tr><td style="padding:0 0 16px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="16" height="16" bgcolor="${BUTTON_BG}" style="font-size:0;line-height:0;">&nbsp;</td><td style="padding-left:10px;font:11px/16px ${FONT_MONO};letter-spacing:0.08em;color:${TEXT};">OPENGATEWAY &middot; ${escapeHtml(parts.kicker)}</td></tr></table></td></tr>
 <tr><td style="padding:0 0 20px;font:800 27px/32px ${FONT_SANS};letter-spacing:-0.01em;color:${TEXT};">${escapeHtml(parts.title)}</td></tr>
 ${parts.blocks.map(blockHtml).join('\n')}
 </table>
@@ -150,7 +146,7 @@ ${parts.blocks.map(blockHtml).join('\n')}
 </html>`
 
   const text = [
-    `AI GATEWAY · ${parts.kicker}`,
+    `OPENGATEWAY · ${parts.kicker}`,
     parts.title,
     ...parts.blocks.map(blockText),
     statusLine,

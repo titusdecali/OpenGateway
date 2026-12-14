@@ -91,7 +91,7 @@ const DASHBOARD_DIR = fileURLToPath(new URL('../../dashboard/dist', import.meta.
 const dashboard = dashboardFromDir(DASHBOARD_DIR)
 
 const server = serve({ fetch: createApp(deps, { dashboard, ...(config.cronSecret ? { cronSecret: config.cronSecret } : {}) }).fetch, port: config.port }, () => {
-  console.log(`AI Gateway listening on http://localhost:${config.port}`)
+  console.log(`OpenGateway listening on http://localhost:${config.port}`)
 })
 server.on('error', (e: NodeJS.ErrnoException) => {
   exitWith(e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. Set PORT to a free port.` : `Could not start the server: ${e.code ?? e.name}.`)

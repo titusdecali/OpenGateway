@@ -107,7 +107,7 @@ export async function pollCliLogin(deps: LoginDeps, deviceCode: string): Promise
   const user = bound?.user_id ? await deps.db.selectFrom('users').selectAll().where('id', '=', bound.user_id).executeTakeFirst() : undefined
   // A user who was turned off after approving gets nothing. The request stays claimed.
   if (!user || user.disabled_at !== null) return { state: 'expired' }
-  const session = await createSession(deps, user.id, HEADER_SESSION_PREFIX)
+  const session = await createSession(deps, user.id, 'cli', HEADER_SESSION_PREFIX)
   await deps.db.updateTable('cli_logins').set({ session_hash: session.hash }).where('code_hash', '=', hash).execute()
   // This is a real sign-in, the same as startSession's (which this does not go through: the CLI's
   // session is bound to a device code, not a browser cookie).

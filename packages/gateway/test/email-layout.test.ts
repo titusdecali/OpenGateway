@@ -16,7 +16,7 @@ const full = () => renderEmail({
     { kind: 'facts', rows: [{ label: 'Spend', value: '$12.00' }, { value: 'no label' }] },
     { kind: 'rows', title: 'Top apps', rows: [{ label: BAD, value: '$1.00' }] },
     { kind: 'rows', title: 'Empty section', rows: [] },
-    { kind: 'button', label: 'Open AI Gateway', href: 'https://gw.example.com/admin?x=<y>' },
+    { kind: 'button', label: 'Open OpenGateway', href: 'https://gw.example.com/admin?x=<y>' },
     { kind: 'link', label: 'Change this alert', href: 'https://gw.example.com/admin/alerts?rule=1&x=<y>' },
     { kind: 'warning', text: 'New calls are blocked.' },
     { kind: 'note', text: 'A small note.' },
@@ -55,27 +55,27 @@ test('the text twin carries every fact and every link, unescaped', () => {
   expect(text).toContain(`- ${BAD}: $1.00`)
   expect(text).toContain('Empty section:')
   expect(text).toContain('- none')
-  expect(text).toContain('Open AI Gateway: https://gw.example.com/admin?x=<y>')
+  expect(text).toContain('Open OpenGateway: https://gw.example.com/admin?x=<y>')
   expect(text).toContain('Change this alert: https://gw.example.com/admin/alerts?rule=1&x=<y>')
   expect(text).toContain('New calls are blocked.')
   expect(text).toContain('A small note.')
-  expect(text).toContain('AI Gateway · gw.example.com · sent to ' + BAD)
+  expect(text).toContain('OpenGateway · gw.example.com · sent to ' + BAD)
   expect(text).toContain('You are receiving this because of a test.')
   expect(text).not.toContain('var(')
 })
 
-test('the kicker is prefixed with AI GATEWAY in both html and text', () => {
+test('the kicker is prefixed with OPENGATEWAY in both html and text', () => {
   const { html, text } = renderEmail({ kicker: 'INVITE', title: 't', blocks: [], footer: { host: null, recipient: 'a@example.com', reason: 'r' } })
-  expect(text.split('\n\n')[0]).toBe('AI GATEWAY · INVITE')
-  expect(html).toContain('AI GATEWAY &middot; INVITE')
+  expect(text.split('\n\n')[0]).toBe('OPENGATEWAY · INVITE')
+  expect(html).toContain('OPENGATEWAY &middot; INVITE')
 })
 
 test('a null host drops the dashboard host from the footer, in both twins', () => {
   const { html, text } = renderEmail({ kicker: 'K', title: 't', blocks: [], footer: { host: null, recipient: 'a@example.com', reason: 'r' } })
-  expect(text).toContain('AI Gateway · sent to a@example.com')
-  expect(text).not.toContain('AI Gateway · null')
-  expect(html).toContain('AI Gateway · sent to a@example.com')
-  expect(html).not.toContain('AI Gateway · null')
+  expect(text).toContain('OpenGateway · sent to a@example.com')
+  expect(text).not.toContain('OpenGateway · null')
+  expect(html).toContain('OpenGateway · sent to a@example.com')
+  expect(html).not.toContain('OpenGateway · null')
 })
 
 test('falls back to the title for the hidden preheader when none is given', () => {

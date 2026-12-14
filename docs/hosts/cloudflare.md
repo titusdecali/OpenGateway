@@ -92,7 +92,7 @@ Cloudflare's own email needs no key. Set up the From domain under Email Service 
 
 ```jsonc
 "send_email": [{ "name": "EMAIL" }],
-"vars": { "EMAIL_FROM": "AI Gateway <noreply@example.com>" }
+"vars": { "EMAIL_FROM": "OpenGateway <noreply@example.com>" }
 ```
 
 To any address, this needs the Workers Paid plan. On the free plan it sends only to addresses verified in your Cloudflare account. A provider key below wins over the binding.
@@ -102,7 +102,7 @@ To any address, this needs the Workers Paid plan. On the free plan it sends only
 - Postmark: `npx wrangler@4 secret put POSTMARK_SERVER_TOKEN`
 - Amazon SES: set `SES_REGION` in `vars`, and put `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as secrets.
 
-Also set `EMAIL_FROM` in `vars`, for example `AI Gateway <alerts@example.com>`. The sending domain must be verified with your email provider.
+Also set `EMAIL_FROM` in `vars`, for example `OpenGateway <alerts@example.com>`. The sending domain must be verified with your email provider.
 
 Without any of these, the gateway still works. Alerts are recorded in the dashboard and no email is sent. Sign-in codes are written to the Worker log.
 

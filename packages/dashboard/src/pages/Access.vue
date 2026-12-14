@@ -47,7 +47,7 @@ function onTab(id: string) {
     <div class="ma">
       <header class="title-row">
         <div>
-          <div class="kicker">AI Gateway · {{ t('Set up') }}</div>
+          <div class="kicker">OpenGateway · {{ t('Set up') }}</div>
           <h1 class="page-title">{{ t('Access') }}</h1>
           <p class="sub">{{ t('Who and what can use this gateway.') }}</p>
         </div>

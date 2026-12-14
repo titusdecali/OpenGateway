@@ -403,7 +403,7 @@ const now = Date.now()
     <div class="page-head">
       <div class="page-head-row">
         <div>
-          <div class="kicker">AI Gateway · {{ t('Watch') }}</div>
+          <div class="kicker">OpenGateway · {{ t('Watch') }}</div>
           <h1 class="page-title">{{ t('Overview') }}</h1>
         </div>
         <div class="page-actions">

@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { z } from 'zod'
-import type { Db, Role, UserRow } from '../db/types'
+import type { Db, Role, SessionMethod, UserRow } from '../db/types'
 import { fail } from '../errors'
 import type { Deps } from '../pipeline'
 import { hashToken } from '../tokens'
@@ -12,7 +12,10 @@ export const SESSION_COOKIE = 'gw_session'
 // A working day. A session is not extended, so a stolen cookie stops working the same day.
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000
 
-export type AdminEnv = { Variables: { user: UserRow } }
+/** How the current request's session started, and when. Set by requireRole. */
+export interface SessionMeta { method: SessionMethod | null; createdAt: number }
+
+export type AdminEnv = { Variables: { user: UserRow; session: SessionMeta } }
 
 /** A session sent in the Authorization header starts with this, so it is never mistaken for a gateway token (`gw_`). */
 export const HEADER_SESSION_PREFIX = 'gws_'
@@ -70,18 +73,18 @@ export function clientAddress(c: Context, source: Deps['clientIp']): string {
 export const isSecure = (deps: Pick<Deps, 'serverUrl'>, c: Context) => (deps.serverUrl ?? c.req.url).startsWith('https://')
 
 /** Stores a new session for the user and returns its value. Only the hash is kept. */
-export async function createSession(deps: Pick<Deps, 'db' | 'now'>, userId: string, prefix = ''): Promise<{ value: string; hash: string; expiresAt: number }> {
+export async function createSession(deps: Pick<Deps, 'db' | 'now'>, userId: string, method: SessionMethod, prefix = ''): Promise<{ value: string; hash: string; expiresAt: number }> {
   const value = `${prefix}${randomValue()}`
   const now = deps.now()
   const hash = await hashToken(value)
   const expiresAt = now + SESSION_TTL_MS
-  await deps.db.insertInto('sessions').values({ id_hash: hash, user_id: userId, created_at: now, expires_at: expiresAt }).execute()
+  await deps.db.insertInto('sessions').values({ id_hash: hash, user_id: userId, created_at: now, expires_at: expiresAt, method }).execute()
   return { value, hash, expiresAt }
 }
 
 /** Creates a session for the user and sets the cookie. Marks the user as having signed in, for the People list. */
-export async function startSession(deps: Pick<Deps, 'db' | 'now' | 'serverUrl'>, c: Context, userId: string): Promise<void> {
-  const { value } = await createSession(deps, userId)
+export async function startSession(deps: Pick<Deps, 'db' | 'now' | 'serverUrl'>, c: Context, userId: string, method: SessionMethod): Promise<void> {
+  const { value } = await createSession(deps, userId, method)
   setCookie(c, SESSION_COOKIE, value, { httpOnly: true, sameSite: 'Lax', secure: isSecure(deps, c), path: '/admin', maxAge: SESSION_TTL_MS / 1000 })
   await deps.db.updateTable('users').set({ last_signin_at: deps.now() }).where('id', '=', userId).execute()
 }
@@ -98,28 +101,39 @@ export function headerSession(c: Context): string | null {
   return m ? m[1]! : null
 }
 
+/** The live session row for this request's cookie or header, or null. An unknown or expired value gives null. */
+async function liveSession(db: Db, c: Context, now: number) {
+  const value = headerSession(c) ?? getCookie(c, SESSION_COOKIE)
+  if (!value) return null
+  const session = await db.selectFrom('sessions').select(['user_id', 'expires_at', 'method', 'created_at']).where('id_hash', '=', await hashToken(value)).executeTakeFirst()
+  return session && session.expires_at > now ? session : null
+}
+
+/** The enabled user with this id, with the password hash stripped so it never travels with the signed-in user. */
+async function liveUser(db: Db, userId: string): Promise<UserRow | null> {
+  const user = await db.selectFrom('users').selectAll().where('id', '=', userId).executeTakeFirst()
+  return user && user.disabled_at === null ? { ...user, password_hash: null } : null
+}
+
 /**
  * The signed-in user of this request, or null. A disabled user and an expired session give null.
  * A header session wins over a cookie. When the header is there, the cookie is not looked at, so a
  * request that skipped the CSRF check because of the header is never judged by its cookie.
  */
 export async function sessionUser(db: Db, c: Context, now: number): Promise<UserRow | null> {
-  const value = headerSession(c) ?? getCookie(c, SESSION_COOKIE)
-  if (!value) return null
-  const session = await db.selectFrom('sessions').select(['user_id', 'expires_at']).where('id_hash', '=', await hashToken(value)).executeTakeFirst()
-  if (!session || session.expires_at <= now) return null
-  const user = await db.selectFrom('users').selectAll().where('id', '=', session.user_id).executeTakeFirst()
-  // The password hash never travels with the signed-in user.
-  return user && user.disabled_at === null ? { ...user, password_hash: null } : null
+  const session = await liveSession(db, c, now)
+  return session ? liveUser(db, session.user_id) : null
 }
 
-/** Route guard. Puts the user in `c.var.user`. No session is 401. A role that is too low is 403. */
+/** Route guard. Puts the user, and how and when their session started, in `c.var`. No session is 401. A role that is too low is 403. */
 export function requireRole(deps: Pick<Deps, 'db' | 'now'>, min: Role): MiddlewareHandler<AdminEnv> {
   return async (c, next) => {
-    const user = await sessionUser(deps.db, c, deps.now())
-    if (!user) throw fail('not_signed_in', 'You are not signed in.', 'Sign in at /admin.')
+    const session = await liveSession(deps.db, c, deps.now())
+    const user = session && await liveUser(deps.db, session.user_id)
+    if (!session || !user) throw fail('not_signed_in', 'You are not signed in.', 'Sign in at /admin.')
     if (RANK[user.role] < RANK[min]) throw fail('forbidden', `This needs the ${min} role.`, 'Ask an admin for access.')
     c.set('user', user)
+    c.set('session', { method: session.method, createdAt: session.created_at })
     await next()
   }
 }

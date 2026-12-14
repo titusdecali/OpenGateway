@@ -6,6 +6,8 @@ export type ActorType = 'human' | 'agent'
 export type ModelStatus = 'pending' | 'active' | 'retired'
 export type KeyStatus = 'active' | 'draining' | 'retired'
 export type CallStatus = 'ok' | 'rejected' | 'failed' | 'aborted'
+/** How a session started. Null on a row from before this column existed. */
+export type SessionMethod = 'password' | 'code' | 'sso' | 'cli' | 'setup'
 
 export interface UserRow {
   id: string; email: string; name: string; role: Role; created_at: number; disabled_at: number | null; password_hash: string | null
@@ -14,7 +16,7 @@ export interface UserRow {
 }
 export interface InstanceRow { id: number; created_at: number; master_key: string | null }
 
-export interface SessionRow { id_hash: string; user_id: string; created_at: number; expires_at: number }
+export interface SessionRow { id_hash: string; user_id: string; created_at: number; expires_at: number; method: SessionMethod | null }
 export interface LoginCodeRow {
   code_hash: string; email: string
   // invite_resend: a marker row that caps "email the invite again" to once a minute per person.

@@ -48,7 +48,7 @@ test('first breach sends one email with the rule, numbers, scope, tops, and link
   const m = mail.sent[0]!
   expect(m.from).toBe(FROM)
   expect(m.to).toEqual(['boss@example.com'])
-  expect(m.subject).toBe('[AI Gateway] Daily spend: all usage passed $10.00 per day')
+  expect(m.subject).toBe('[OpenGateway] Daily spend: all usage passed $10.00 per day')
   for (const part of ['Daily spend', '$15.00', '$10.00', 'billing.invoices', 'support.chat', 'bot-a', 'bot-b']) expect(m.text).toContain(part)
   const ws = windowStart(deps.now(), 'day')
   expect(m.text).toContain(`https://gw.example.com/admin/logs?from=${ws}`)
@@ -144,7 +144,7 @@ test('50 actors over a * rule in one run: 10 single emails, one summary of the o
   expect(MAX_EMAILS_PER_RULE_PER_RUN).toBe(10)
   const summary = mail.sent.filter((m) => m.subject.endsWith('40 more passed the limit'))
   expect(summary).toHaveLength(1)
-  expect(summary[0]!.subject).toBe('[AI Gateway] Daily spend: 40 more passed the limit')
+  expect(summary[0]!.subject).toBe('[OpenGateway] Daily spend: 40 more passed the limit')
   expect(summary[0]!.to).toEqual(['boss@example.com'])
   expect(summary[0]!.text).toContain('caller bot-49: $12.00')
   expect(summary[0]!.text).not.toContain('caller bot-00')
@@ -193,7 +193,7 @@ test('recovery emails use the same limit and summary', async () => {
   const r = await evaluateRules(deps, FROM)
   expect(r.recoveries).toBe(15)
   expect(mail.sent).toHaveLength(11 + 10 + 1)
-  expect(mail.sent[mail.sent.length - 1]!.subject).toBe('[AI Gateway] Cleared: Daily spend: 5 more cleared')
+  expect(mail.sent[mail.sent.length - 1]!.subject).toBe('[OpenGateway] Cleared: Daily spend: 5 more cleared')
 })
 
 test('a cap rule breach email says new calls are blocked', async () => {
@@ -244,7 +244,7 @@ test('breach, then next window with no spend: one recovery email and state clear
   advance(DAY)
   const r = await evaluateRules(deps, FROM)
   expect(r).toEqual({ breaches: 0, recoveries: 1, emails: 1 })
-  expect(mail.sent[1]!.subject).toBe('[AI Gateway] Cleared: Daily spend (all usage)')
+  expect(mail.sent[1]!.subject).toBe('[OpenGateway] Cleared: Daily spend (all usage)')
   // The row is deleted when it clears, so cleared '*' values do not pile up.
   expect(await deps.db.selectFrom('alert_state').selectAll().execute()).toEqual([])
   expect((await events(deps)).map((e) => e.kind)).toEqual(['breach', 'recovery'])
@@ -275,7 +275,7 @@ test('next window still over: one new breach email, no recovery email or event',
   expect(r).toEqual({ breaches: 1, recoveries: 0, emails: 1 })
   expect(mail.sent).toHaveLength(2)
   expect((await events(deps)).map((e) => e.kind)).toEqual(['breach', 'breach'])
-  expect(mail.sent[1]!.subject).toBe('[AI Gateway] Daily spend: all usage passed $10.00 per day')
+  expect(mail.sent[1]!.subject).toBe('[OpenGateway] Daily spend: all usage passed $10.00 per day')
   expect(mail.sent[1]!.text).toContain('$12.00')
 })
 
@@ -289,7 +289,7 @@ test('next window under the threshold: the recovery email describes the window t
   const r = await evaluateRules(deps, FROM)
   expect(r).toEqual({ breaches: 0, recoveries: 1, emails: 1 })
   const rec = mail.sent[1]!
-  expect(rec.subject).toBe('[AI Gateway] Cleared: Daily spend (all usage)')
+  expect(rec.subject).toBe('[OpenGateway] Cleared: Daily spend (all usage)')
   expect(rec.text).toContain('$15.00')
   expect(rec.text).toContain('ended')
   expect(rec.text).not.toContain('$3.00')
@@ -477,7 +477,7 @@ test('calls metric text has no dollar sign', async () => {
   await spend(deps, 0)
   await evaluateRules(deps, FROM)
   const m = mail.sent[0]!
-  expect(m.subject).toBe('[AI Gateway] Call volume: all usage passed 2 calls per day')
+  expect(m.subject).toBe('[OpenGateway] Call volume: all usage passed 2 calls per day')
   expect(m.subject + m.text + m.html).not.toContain('$')
 })
 

@@ -170,9 +170,9 @@ async function buildEmail(deps: UnusualDeps, f: Found, limit: number, to: string
     blocks,
     footer: {
       host: base ? new URL(base).host : null,
-      recipient: to.length === 1 ? to[0]! : to.length > 1 ? `${to[0]} and ${to.length - 1} more` : 'the admins of this AI Gateway',
+      recipient: to.length === 1 ? to[0]! : to.length > 1 ? `${to[0]} and ${to.length - 1} more` : 'the admins of this OpenGateway',
       reason: 'You are receiving this because an app or caller spent much more than its usual amount.',
     },
   })
-  return { subject: `[AI Gateway] Unusual spend: ${label}`, text, html }
+  return { subject: `[OpenGateway] Unusual spend: ${label}`, text, html }
 }
