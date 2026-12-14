@@ -288,6 +288,8 @@ thead th { border-top: 0; font-family: var(--font-mono); letter-spacing: 0.04em;
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ask-form { display: flex; gap: 8px; padding: 12px var(--card-pad); border-top: 1px solid var(--border); }
 .ask-form .input { flex: 1; min-width: 0; }
+/* the button matches the input's height, like every other form button */
+.ask-form .btn { height: var(--field-height); flex: none; }
 @media (max-width: 640px) {
   .ask-drawer { width: 100vw; border-left: 0; }
   .close { width: 44px; height: 44px; }

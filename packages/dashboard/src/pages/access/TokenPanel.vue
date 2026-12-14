@@ -341,6 +341,7 @@ function onClose() {
 .new-app { border-style: dashed; color: var(--muted); }
 .new-app-row { display: flex; gap: 8px; margin-top: 8px; }
 .new-app-row .input { flex: 1; min-width: 0; }
+.new-app-row .btn { height: var(--field-height); flex: none; }
 .code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .code-head .example-label { margin: 0; }
 .owner-notice { display: grid; gap: 8px; }
