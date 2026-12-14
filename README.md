@@ -1,6 +1,6 @@
-# AI Gateway
+# OpenGateway - Open Source AI Gateway to monitor AI usage across apps and app features
 
-AI Gateway sits between your apps and your AI providers, such as OpenRouter, OpenAI and Anthropic. Your apps call the gateway instead of the provider. The gateway picks a model, keeps your provider keys locked away, counts what every call costs, and emails you when spending passes a limit you set.
+OpenGateway sits between your apps and your AI providers, such as OpenRouter, OpenAI and Anthropic. Your apps call the gateway instead of the provider. The gateway picks a model, keeps your provider keys locked away, counts what every call costs, and emails you when spending passes a limit you set.
 
 You install it once, in your own Cloudflare account or on any server. It takes about five minutes, and you do not need to write code.
 
