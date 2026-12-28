@@ -74,6 +74,10 @@ export function createWorker(options: WorkerOptions = {}) {
     const strings: Record<string, string | undefined> = {}
     for (const [k, v] of Object.entries(env)) if (typeof v === 'string') strings[k] = v
 
+    // New guided deployments must not silently change keys if a Worker secret is lost.
+    if (strings.GW_REQUIRE_MASTER_KEY === '1' && !strings.GW_MASTER_KEY) {
+      throw new Error('Restore the original GW_MASTER_KEY Worker secret before starting OpenGateway.')
+    }
     if (!migrated) {
       const applied = await migrateD1(env.DB)
       if (applied > 0) console.log(`Applied ${applied} database migration(s).`)

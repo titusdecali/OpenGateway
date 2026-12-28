@@ -70,20 +70,6 @@ function applyUsage(log: LogDraft, usage: Usage, model: CatalogModelRow) {
   log.cost_source = costSource
 }
 
-// A key prefix shorter than this at the end of the text is left alone. Shorter matches would
-// hit ordinary words, and 8 characters of a key are not enough to use it.
-const MIN_KEY_PREFIX = 8
-
-/** Removes the provider key from provider error text before it is stored, including a key cut off at the end. */
-function scrub(text: string, apiKey: string): string {
-  if (apiKey === '') return text
-  let out = text.replaceAll(apiKey, '[provider key]')
-  for (let n = Math.min(apiKey.length - 1, out.length); n >= MIN_KEY_PREFIX; n--) {
-    if (out.endsWith(apiKey.slice(0, n))) { out = out.slice(0, out.length - n) + '[provider key]'; break }
-  }
-  return out
-}
-
 export async function handleCall(deps: Deps, authorization: string | undefined, parse: (token: AuthedToken) => RunRequest, shape: 'native' | 'openai'): Promise<Response> {
   const log = newLogDraft(deps.now())
   let reserved: { tokenId: string; requestId: string } | null = null
@@ -201,8 +187,8 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
           mayHaveBilled = true
           throw e
         }
-        // The provider's own text stays in the log. It is not sent to the caller.
-        log.attempts.push({ model: candidate.id, provider: candidate.provider, status: e.status, error: scrub(e.detail, apiKey), ...(e.status === 0 || e.answered ? { mayHaveBilled: true as const } : {}) })
+        // Provider response bodies may echo credentials or private input.
+        log.attempts.push({ model: candidate.id, provider: candidate.provider, status: e.status, error: e.logSummary, ...(e.status === 0 || e.answered ? { mayHaveBilled: true as const } : {}) })
         lastError = e
         if (e.status === 0 || e.answered) mayHaveBilled = true
         if (!e.retryable) break
@@ -238,15 +224,14 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     // 7. Answer and log.
     if (result.kind === 'stream') {
       const streamed = model
-      const streamKey = apiKey
-      deps.defer(result.done.then(async ({ usage, end, detail }) => {
+      deps.defer(result.done.then(async ({ usage, end }) => {
         applyUsage(log, usage, streamed)
         if (end === 'complete') log.status = 'ok'
         else if (end === 'client_gone') log.status = 'aborted'
         else {
           log.status = 'failed'
           log.error_code = 'provider_error'
-          log.attempts[log.attempts.length - 1] = { model: streamed.id, provider: streamed.provider, status: 200, error: scrub(detail ?? 'the stream failed', streamKey) }
+          log.attempts[log.attempts.length - 1] = { model: streamed.id, provider: streamed.provider, status: 200, error: 'Provider stream failed' }
         }
         await writeLog(deps.db, log, deps.now())
       }).catch((err: unknown) => { console.error(`gateway: could not write the log row for a streamed call. ${describeError(err)}`) }))

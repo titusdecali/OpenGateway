@@ -209,6 +209,7 @@ test('AgentMail sends with the assigned inbox, using the API key only in authori
   const { fn, calls } = fakeFetch(ok)
   const sender = pickHttpSender({ agentmailApiKey: 'secret' }, fn)!
   await sender.send({ ...msg, from: 'OpenGateway <og@agentmail.to>' })
+  expect(calls[0]!.init.redirect).toBe('error')
   expect(calls[0]!.url).toBe('https://api.agentmail.to/v0/inboxes/og%40agentmail.to/messages/send')
   expect(calls[0]!.init.headers.authorization).toBe('Bearer secret')
   expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ to: msg.to, text: msg.text, html: msg.html, subject: msg.subject })

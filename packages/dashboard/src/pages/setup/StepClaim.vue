@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, ref } from 'vue'
-import { api, ApiError } from '../../api'
+import { computed, onUnmounted, ref } from 'vue'
+import { api, ApiError, type GatewayState } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwCopy from '../../components/GwCopy.vue'
 import GwField from '../../components/GwField.vue'
@@ -20,7 +20,21 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
 
 const needsCode = computed(() => session.state?.setupNeedsCode === true)
 const mode = computed(() => session.state?.setupMode)
-const sent = ref(false)
+const initial = session.state?.setupDelivery
+const delivery = ref(initial)
+const receivedAt = ref(Date.now())
+const now = ref(receivedAt.value)
+const timer = setInterval(() => { now.value = Date.now() }, 1000)
+onUnmounted(() => clearInterval(timer))
+const elapsed = computed(() => Math.floor((now.value - receivedAt.value) / 1000))
+const wait = computed(() => Math.max(0, (delivery.value?.retrySeconds ?? 0) - elapsed.value))
+const sent = computed(() => (delivery.value?.validSeconds ?? 0) > elapsed.value)
+const confirmed = ref('')
+const sendError = ref<ApiError | null>(null)
+function updateDelivery(value: GatewayState['setupDelivery']) {
+  delivery.value = value
+  now.value = receivedAt.value = Date.now()
+}
 const code = ref('')
 const email = ref('')
 const name = ref('')
@@ -39,7 +53,7 @@ function checkFilled(): boolean {
     name: name.value.trim() ? null : t('Enter your name.'),
     email: email.value.trim() ? null : t('Enter your email address.'),
     password: pw === '' ? t('Enter a password.') : pw.length < MIN_PASSWORD ? t('Use at least 10 characters.') : null,
-    code: needsCode.value && !code.value.trim() ? t('Enter the code.') : null,
+    code: needsCode.value && !code.value.trim() ? (mode.value === 'email' && !sent.value ? t('Request your setup code first.') : t('Enter the code.')) : null,
   }
   return Object.values(missing.value).every((m) => m === null)
 }
@@ -72,13 +86,31 @@ function onToggleShown() {
 }
 
 async function sendCode() {
+  if (busy.value || wait.value) return
+  const address = email.value.trim()
+  if (!address) {
+    missing.value.email = t('Enter your email address.')
+    return
+  }
   busy.value = true
   error.value = null
+  sendError.value = null
+  missing.value.email = null
   try {
-    await api('/setup/email', { body: {}, handle401: true })
-    sent.value = true
+    const result = await api<GatewayState>('/setup/email', { body: { email: address }, handle401: true })
+    confirmed.value = address
+    code.value = ''
+    missing.value.code = null
+    updateDelivery(result.setupDelivery)
   } catch (e) {
-    if (e instanceof ApiError) error.value = e
+    if (e instanceof ApiError) {
+      if (e.code === 'rate_limited' || e.code === 'email_failed') {
+        const state = await refreshState().catch(() => null)
+        if (state) updateDelivery(state.setupDelivery)
+        if (e.code === 'rate_limited' && sent.value && wait.value) return
+      }
+      sendError.value = e
+    }
   } finally {
     busy.value = false
   }
@@ -113,13 +145,13 @@ async function onClaim() {
     <p>{{ t('For a new Worker, run pnpm setup:cloudflare. For an existing deployment, follow the email guide, then reload this page.') }}</p>
     <a class="card-link" href="https://github.com/titusdecali/OpenGateway/blob/main/docs/email.md">{{ t('Open email setup guide') }}</a>
   </div>
-  <form v-else class="step-form"  novalidate @submit.prevent="onClaim">
+  <form v-else class="step-form" novalidate @submit.prevent="onClaim">
     <div class="pair">
       <GwField v-slot="{ id, describedBy, invalid }" :label="t('Your name')" :error="missing.name">
         <input :id="id" v-model="name" class="input" type="text" autocomplete="name" required :aria-describedby="describedBy" :aria-invalid="invalid">
       </GwField>
-      <GwField v-slot="{ id, describedBy, invalid }" :label="t('Your email')" :error="missing.email">
-        <input :id="id" v-model="email" class="input" type="email" name="username" autocomplete="username" inputmode="email" required :aria-describedby="describedBy" :aria-invalid="invalid">
+      <GwField v-slot="{ id, describedBy, invalid }" :label="mode === 'email' ? t('First administrator email') : t('Your email')" :error="missing.email">
+        <input :id="id" v-model="email" :readonly="busy" class="input" @input="sendError = null" type="email" name="username" autocomplete="username" inputmode="email" required :aria-describedby="describedBy" :aria-invalid="invalid">
       </GwField>
     </div>
     <GwField
@@ -141,9 +173,15 @@ async function onClaim() {
       </div>
     </GwField>
     <p v-if="suggested" class="callout" role="note">{{ t('Save this password in your password manager.') }}</p>
-    <div v-if="mode === 'email'">
-      <button class="btn outline" type="button" :disabled="busy" @click="sendCode">{{ sent ? t('Send a new code') : t('Send setup code') }}</button>
-      <p v-if="sent" class="muted" role="status">{{ t('Check the owner inbox. Use the latest code within 10 minutes. You can resend after one minute.') }}</p>
+    <div v-if="mode === 'email'" class="verify">
+      <strong>{{ t('Verify your email to become the first administrator') }}</strong>
+      <p id="setup-why">{{ t('Only someone with access to {address} can create the first account. This prevents someone else from claiming your installation.', { address: confirmed || delivery?.hint || '' }) }}</p>
+      <p v-if="!confirmed" class="muted">{{ t('If an AI agent installed OpenGateway, ask it for the exact email address. Request and enter the code yourself. Never share it in chat.') }}</p>
+      <p v-if="sent" role="status">{{ t('Check {address} for “Verify the first administrator”. Enter the newest OpenGateway code below within 10 minutes of the email.', { address: confirmed || delivery?.hint || '' }) }}</p>
+      <button class="btn outline" type="button" aria-describedby="setup-why" :disabled="busy || wait > 0" @click="sendCode">
+        {{ wait ? t('Request again in {seconds}s', { seconds: wait }) : sent ? t('Send a new code') : t('Send setup code') }}
+      </button>
+      <p v-if="sendError" class="form-error" role="alert">{{ sendError.message }} {{ sendError.fix }}</p>
     </div>
     <GwField
       v-if="needsCode" v-slot="{ id, describedBy, invalid }" :label="mode === 'local' ? t('Local setup key') : t('Setup code')"
@@ -167,6 +205,8 @@ async function onClaim() {
 
 <style scoped>
 /* Show/Hide sits inside the field, so the password field is as wide as the email field above it. */
+.verify { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.verify .btn { justify-self: start; }
 .password-row { position: relative; }
 .password-row .input { padding-right: 64px; }
 .password-row .input.shown { font-family: var(--font-mono); letter-spacing: 0.02em; }

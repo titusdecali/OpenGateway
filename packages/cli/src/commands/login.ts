@@ -3,13 +3,13 @@ import { deleteConfig, loadConfig, saveConfig } from '../config.ts'
 import type { Env } from '../env.ts'
 import { admin, askAnAdmin, call, CliError, NetworkError, requireSession, UsageError } from '../http.ts'
 
-export const LOGIN_HELP = `Usage: gw login --url <gateway url> [--no-browser] [--insecure-http]
+export const LOGIN_HELP = `Usage: gw login --url <OpenGateway URL> [--no-browser] [--insecure-http]
 
 Signs in with a short code. The tool prints a code and an address, and opens the
 address in your browser. Type the code from this terminal into the page, then approve it.
 
 Options:
-  --url <url>     Gateway address, for example https://gateway.example.com.
+  --url <url>     OpenGateway URL, for example https://gateway.example.com.
                   Optional when you are already signed in to one gateway.
   --no-browser    Do not open the browser. Open the printed address yourself.
   --insecure-http Allow an http:// address for a host that is not this machine.
@@ -26,9 +26,9 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 function cleanUrl(text: string, insecureHttp: boolean): string {
   let u: URL
   try { u = new URL(text) } catch { throw new UsageError(`"${text}" is not a web address.`, 'Use an address like https://gateway.example.com.') }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new UsageError('The gateway address must start with http:// or https://.')
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new UsageError('The OpenGateway URL must start with http:// or https://.')
   if (u.protocol === 'http:' && !LOCAL_HOSTS.has(u.hostname) && !insecureHttp) {
-    throw new UsageError('The gateway address starts with http://, so your session would cross the network in clear text.', 'Use https://. For a gateway on this machine use localhost. To allow it anyway, add --insecure-http.')
+    throw new UsageError('The OpenGateway URL starts with http://, so your session would cross the network in clear text.', 'Use https://. For a gateway on this machine use localhost. To allow it anyway, add --insecure-http.')
   }
   // Strip "/admin" and anything after it so people who paste a dashboard URL get the gateway base.
   const path = u.pathname.replace(/\/admin(\/.*)?$/, '')
@@ -47,7 +47,7 @@ export async function login(argv: string[], env: Env): Promise<void> {
   const { values } = parseArgs({ args: argv, options: { url: { type: 'string' }, 'no-browser': { type: 'boolean' }, 'insecure-http': { type: 'boolean' } } })
   const saved = loadConfig(env.configDir)
   const rawUrl = values.url ?? saved?.url
-  if (!rawUrl) throw new UsageError('No gateway address.', 'Run `gw login --url <gateway url>`.')
+  if (!rawUrl) throw new UsageError('No OpenGateway URL.', 'Run `gw login --url <OpenGateway URL>`.')
   const base = cleanUrl(rawUrl, values['insecure-http'] === true)
 
   const start = await call(env, base, '/admin/api/cli/login', { method: 'POST', body: {} })

@@ -6,7 +6,7 @@ Change an environment variable, then restart the gateway. The gateway checks all
 
 ## Environment variables
 
-Only `DATABASE_URL` and `GW_MASTER_KEY` are required.
+Node deployments need `DATABASE_URL` and `GW_MASTER_KEY`. New hosted installations also need the first administrator email and a sender to complete signup.
 
 | Variable | Needed | What it is |
 |---|---|---|
@@ -15,7 +15,7 @@ Only `DATABASE_URL` and `GW_MASTER_KEY` are required.
 | `PORT` | no | The port to listen on. Default `8787`. |
 | `GW_OWNER_EMAIL` | first setup | One administrator inbox for [owner verification](email.md). |
 | `GW_LOCAL_SETUP_KEY` | private development only | Node with a loopback `PUBLIC_URL` and no owner variable. Generate a random key with `openssl rand -hex 32` and enter it privately at signup. Never use on a shared host. |
-| `PUBLIC_URL` | for links, SSO and CLI | Canonical HTTPS gateway URL, without a path. |
+| `PUBLIC_URL` | for links, SSO and CLI | Canonical HTTPS OpenGateway URL, without a path. |
 | `EMAIL_FROM` | for email | The From address of sign-in and alert emails: `alerts@example.com` or `Name <alerts@example.com>`. |
 | `AGENTMAIL_API_KEY` | one email sender | [Free assigned sender](email.md#free-sender-without-a-domain) with `EMAIL_FROM` set to the AgentMail inbox. |
 | `RESEND_API_KEY` | one email sender | Send email through Resend. |

@@ -108,7 +108,7 @@ test('a new Worker verifies its configured owner across cold starts without logg
     EMAIL: { send: async (message: unknown) => { sent.push(message) } } })
   const post = (path: string, body: object) => call(createWorker({ fetch: okFetch }), env, makeCtx().ctx, '/admin/api/setup' + path,
     { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify(body) })
-  expect((await post('/email', {})).status).toBe(200)
+  expect((await post('/email', { email: 'owner@example.com' })).status).toBe(200)
   const code = /code is ([A-Z0-9-]+)/.exec(sent[0].text)![1]
   expect((await post('', { email: 'owner@example.com', name: 'Owner', password: 'correct horse battery', code })).status).toBe(200)
   expect(JSON.stringify(log.mock.calls)).not.toContain(code)
@@ -168,6 +168,14 @@ test('with no master key setting, the gateway makes one key, keeps it in D1, and
   expect(rows[0]!.master_key).toMatch(/^[A-Za-z0-9+/]{43}=$/)
   // The key is never printed.
   expect(logs.join('\n')).not.toContain(rows[0]!.master_key!)
+})
+
+test('a guided deployment missing its Worker secret refuses to generate a substitute in D1', async () => {
+  const { env } = makeEnv({ GW_REQUIRE_MASTER_KEY: '1', GW_MASTER_KEY: undefined })
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const res = await call(createWorker({ fetch: okFetch }), env, makeCtx().ctx, '/healthz')
+  expect(res.status).toBe(500)
+  expect(JSON.stringify(errors.mock.calls)).toContain('GW_MASTER_KEY')
 })
 
 test('a GW_MASTER_KEY setting is used, and no key is stored in D1', async () => {
@@ -248,7 +256,7 @@ test('AgentMail on a Worker handles signup and recovery without a sending domain
     await settle()
     expect(res.status).toBe(200)
   }
-  await post('setup/email', {})
+  await post('setup/email', { email: owner })
   const code = /code is ([A-Z0-9-]+)/.exec(messages[0]!.text)![1]
   await post('setup', { email: owner, name: 'Owner', password: 'correct horse battery', code })
   await post('signin/email', { email: 'outside@example.org' })

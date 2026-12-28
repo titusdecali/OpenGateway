@@ -2,16 +2,34 @@
 
 **See what each AI feature costs.** OpenGateway is an open-source gateway you host between your apps and AI providers. See which models answered, how many tokens they used and what each request cost. Keep provider keys on the server and set spending limits or alerts.
 
+## 100% PRIVATE FROM THE OPENGATEWAY TEAM
+
+**You host OpenGateway. We don’t receive, store or track your AI requests, API keys or usage data.** OpenGateway has no built-in telemetry reporting your activity to us.
+
+Your database stores usage records such as feature names, models, token counts and costs. The call log excludes prompt and response bodies. Keep sensitive text out of labels and metadata. Older deployments may have retained fragments in provider errors.
+
+**Your app → your OpenGateway installation → your AI provider.** OpenGateway forwards each connected request and measures usage. Direct calls that bypass it do not appear in app spend. Your email service handles recovery codes and alerts. [See what stays in your deployment and what each service receives](docs/security.md#where-your-data-goes).
+
 ## Start here
 
-| What do you need? | Set up with a coding agent | Do it yourself |
-| --- | --- | --- |
-| **I need a gateway** | [Copy prompt 1 · Install OpenGateway](SETUP_PROMPT.md#1-install-opengateway) | [Deploy and create your account](#set-it-up-for-your-company) |
-| **I already have a gateway URL** | [Copy prompt 2 · Connect my app](SETUP_PROMPT.md#2-connect-my-app) | [Connect one feature](docs/integrating.md) |
+### First time using OpenGateway? Install it and connect your app
 
-**Starting from scratch?** Use prompt 1 in this repository. Once the dashboard works, use prompt 2 in your app’s repository. Keep passwords, setup codes and keys out of chat.
+**Even if your app already makes AI calls, start here if your team hasn’t installed OpenGateway.** Installing OpenGateway gives you a dashboard. Connecting your app makes its AI requests and costs appear there.
 
-[How to read spending](docs/costs.md) · [Sign in or recover a password](docs/sign-in.md#sign-in-help) · [Update an installation](docs/operating.md#upgrade-an-existing-installation)
+**[Copy the all-in-one prompt](SETUP_PROMPT.md#install-opengateway-and-connect-my-app)** and paste it into your coding agent in **your app’s project**.
+
+Doing it yourself? [Install OpenGateway](#set-it-up-for-your-company), then [connect your app](docs/integrating.md).
+
+### Already have OpenGateway running?
+
+- **[Connect an app](SETUP_PROMPT.md#2-connect-my-app)** if you or your team already installed OpenGateway and want to track another app or feature. Use your existing OpenGateway URL and an app access key. [Manual integration guide](docs/integrating.md)
+- **[Update OpenGateway](SETUP_PROMPT.md#3-update-opengateway)** if you want a newer version of the software you already run. Keep the same installation, data and settings. [Manual update guide](docs/operating.md#upgrade-an-existing-installation)
+
+### Only setting up the dashboard?
+
+[Copy the installation-only prompt](SETUP_PROMPT.md#1-install-opengateway) if you’re deploying OpenGateway for your team and someone else will connect the apps. [Manual installation guide](#set-it-up-for-your-company)
+
+[How to read spending](docs/costs.md) · [Sign in or recover a password](docs/sign-in.md#sign-in-help)
 
 ## Where did the money go?
 
@@ -37,7 +55,7 @@ Register the names you use. A limit on `myapp.translation` can cover both page t
 
 Choose a host. The walkthrough below covers Cloudflare and local Docker. For a VM, Railway, Vercel, AWS, Google Cloud, Azure or Fly.io, follow the [host guide](docs/hosts/) and return at step 2. If you already have a gateway, [connect your first app](docs/integrating.md).
 
-**Before you start**, choose a working owner inbox and [email delivery method](docs/email.md). Have a provider key ready for the wizard test, which can cost money. Already invited? [Sign in instead](docs/sign-in.md#sign-in-help).
+**Before you start**, choose an email address you can open and [email delivery method](docs/email.md). Have a provider key ready for the wizard test, which can cost money. Already invited? [Sign in instead](docs/sign-in.md#sign-in-help).
 
 ### 1. Deploy
 
@@ -78,7 +96,7 @@ Once you see `{"ok":true}`, open [local setup](http://localhost:8787/admin). [Do
 
 **Hosted on Cloudflare**
 
-**No domain required.** The installer can set up a free `@agentmail.to` sender for sign-in codes and spend alerts. Have your owner inbox, Cloudflare account, Node 22+ and pnpm ready. Run from the repository root.
+**No domain required.** The installer can set up a free `@agentmail.to` sender for sign-in codes and spend alerts. Have access to your email and Cloudflare account, Node 22+ and pnpm ready. Run from the repository root.
 
 ```sh
 pnpm install
@@ -88,17 +106,21 @@ pnpm setup:cloudflare
 
 Select **1 · AgentMail**. Approve account creation and enter the emailed verification code in your private terminal. The installer uploads sender settings as Worker secrets. The [free plan and new-account limits](docs/email.md#free-sender-without-a-domain) suit small teams. To send from your own domain instead, select **2 · Cloudflare**.
 
-The [guided install](docs/hosts/cloudflare.md#guided-install) stores the master key in D1. For a separate key or an existing Worker, use the [manual guide](docs/hosts/cloudflare.md#steps-by-hand).
+The [guided install](docs/hosts/cloudflare.md#guided-install) keeps the master key in a Worker secret, separate from D1. Back up `.env.opengateway-worker.json` privately, away from database backups. [Updating an existing installation?](docs/operating.md#upgrade-an-existing-installation) Keep its original key.
 
 ### 2. Claim the first account
 
-Open **/admin** and choose **Send setup code**. Use the owner address set on the host. Check that inbox, or [local Mailpit](http://localhost:8025) for the Docker trial. Enter the latest code within 10 minutes, your name and a unique password of 10–200 characters. Save it before selecting **Create account**.
+**If an AI agent installed OpenGateway, it should give you the OpenGateway URL and the exact first administrator email, then stop.** If you don’t recognize the masked address on screen, ask the installer which address it configured before requesting anything.
+
+1. Open `/admin` yourself. Enter your name, that email address and a unique password. Save it privately.
+2. Select **Send setup code** once. If a code was already requested, check that email first. For the Docker trial, open [Mailpit](http://localhost:8025).
+3. Find **[OpenGateway] Verify the first administrator**. Enter the latest code within 10 minutes and select **Create account**. This proves you control the email address and prevents someone else from claiming the first account. The earlier six-digit AgentMail code only sets up email delivery. Never share either code in chat.
 
 ![Step 1: create your account](docs/screenshots/setup-1-claim.jpg)
 
 #### Set up recovery before you sign out
 
-Your setup code confirms the owner inbox can receive mail. Keep your first session open. In a private window, choose **Sign in with email code** and confirm you can sign in. To replace a forgotten password, go to **Your account → Password** within 10 minutes of code sign-in.
+The setup code confirms you can receive email at that address. Keep your first session open. In a private window, choose **Sign in with email code** and confirm you can sign in. To replace a forgotten password, go to **Your account → Password** within 10 minutes of code sign-in.
 
 ![Test delivery to the administrator from the completed account step](docs/screenshots/setup-email.jpg)
 
@@ -122,9 +144,9 @@ Name one app or feature, such as “Website chat”. Review its monthly limit (d
 
 ![Step 4: connect your first app](docs/screenshots/setup-4-app.jpg)
 
-Save the **access key** immediately. It appears once. Keep the **gateway address** and **model** with your configuration. Confirm the test succeeded and the selected limit was saved.
+Save the **access key** immediately. It appears once. Keep the **OpenGateway API URL** and **model** with your configuration. Confirm the test succeeded and the selected limit was saved.
 
-**Next, connect the actual app.** [Copy prompt 2](SETUP_PROMPT.md#2-connect-my-app) into your app project or [follow the manual steps](docs/integrating.md). The wizard test only verifies the provider connection.
+**Next, connect the actual app.** [Copy the app integration prompt](SETUP_PROMPT.md#2-connect-my-app) into your app project or [follow the manual steps](docs/integrating.md). The wizard test only verifies the provider connection.
 
 <img src="docs/screenshots/setup-5-done-phone.jpg" alt="Setup on a phone" width="260">
 
@@ -321,7 +343,7 @@ A call comes in with a token, a namespace, and a tier. The gateway checks the to
 
 - **Coverage.** The gateway measures requests routed through it. It cannot see direct provider calls. [Check your app’s API](docs/compatibility.md).
 - **Costs.** Anyone holding an active app key can spend within its permissions. Caps use recorded spend, so missing charges or in-flight calls can put you over a limit. [Understand costs](docs/costs.md) and [set alerts](docs/budgets-and-alerts.md).
-- **Privacy.** The gateway does not store prompt and response bodies in the call log. Provider errors can include fragments of input. Keep private information out of labels and metadata, and restrict access to logs. [Security guide](docs/security.md).
+- **Privacy.** The gateway does not store prompt and response bodies in the call log. Older deployments may have retained fragments in provider errors. Keep private information out of labels and metadata, and restrict access to logs. [Security guide](docs/security.md).
 
 ## What has been tested for real
 
@@ -347,7 +369,7 @@ A call comes in with a token, a namespace, and a tier. The gateway checks the to
 
 ## Documentation
 
-- [Choose a setup prompt](SETUP_PROMPT.md) for a new installation or an existing app.
+- [Choose a setup prompt](SETUP_PROMPT.md) to install, connect an app or update OpenGateway.
 - [Check API compatibility](docs/compatibility.md) before changing live traffic.
 - [Read costs and investigate missing charges](docs/costs.md).
 - [Configure a custom domain, add an admin link or upgrade](docs/operating.md).

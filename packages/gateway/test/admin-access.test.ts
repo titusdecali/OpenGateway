@@ -83,6 +83,7 @@ test('a created key is stored encrypted, and no response or log line holds the s
   for (const m of ['log', 'error', 'warn', 'info'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
   const res = await as.admin.post('/keys', { provider: 'openai', label: 'prod', secret: SECRET })
   expect(res.status).toBe(201)
+  expect(res.headers.get('cache-control')).toBe('no-store')
   const text = await res.text()
   expect(text).not.toContain(SECRET)
   const created = JSON.parse(text)

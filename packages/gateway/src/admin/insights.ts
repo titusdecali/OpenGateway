@@ -205,10 +205,10 @@ async function ask(deps: Deps, user: UserRow, purpose: 'report' | 'chat' | 'plan
       await write()
       return { text: result.text, model: model.id, costUsd: costSource === null || costSource === 'partial' ? null : costUsd }
     } catch (e) {
-      // The provider's own words stay out of the log unless they come from a ProviderError, whose text the adapters already limit.
+      // Store the same controlled summary as normal app calls.
       const status = e instanceof ProviderError ? e.status : 0
       Object.assign(log, { status: 'failed', error_code: 'provider_error' })
-      log.attempts.push({ model: model.id, provider: model.provider, status, error: e instanceof ProviderError ? e.detail.slice(0, 300) : 'the call did not finish' })
+      log.attempts.push({ model: model.id, provider: model.provider, status, error: e instanceof ProviderError ? e.logSummary : 'the call did not finish' })
       await write()
     }
   }

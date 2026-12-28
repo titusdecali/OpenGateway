@@ -26,6 +26,7 @@ test('sends the key, the model, and passthrough fields; reads text and usage', a
   const fetchFn = (async (url: string, init: RequestInit) => { seen = { url, init }; return new Response(fx('openrouter-chat.json'), { status: 200 }) }) as unknown as typeof fetch
   const r = await PROVIDERS.openrouter!.call(req, 'sk-or-test', fetchFn)
   expect(seen!.url).toBe('https://openrouter.ai/api/v1/chat/completions')
+  expect(seen!.init.redirect).toBe('error')
   expect((seen!.init.headers as Record<string, string>).authorization).toBe('Bearer sk-or-test')
   expect(JSON.parse(seen!.init.body as string)).toMatchObject({ model: 'anthropic/claude-haiku-5.5', max_completion_tokens: 800, stream: false, top_p: 0.9 })
   if (r.kind !== 'json') throw new Error('expected json')

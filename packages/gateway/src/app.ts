@@ -37,6 +37,14 @@ export interface AppOptions {
 export function createApp(deps: Deps, options: AppOptions = {}): Hono {
   const app = new Hono()
 
+  // Dashboard APIs can issue one-time credentials. Model responses can contain private input.
+  for (const path of ['/admin/api/*', '/v1/*', '/internal/*']) {
+    app.use(path, async (c, next) => {
+      await next()
+      c.header('Cache-Control', 'no-store')
+    })
+  }
+
   // No log row is written for an oversized body. No token has been checked yet,
   // so there is no actor to put in the row.
   const limit = bodyLimit({

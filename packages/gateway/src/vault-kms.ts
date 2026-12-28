@@ -56,7 +56,7 @@ export function awsKmsMasterKey(o: AwsKmsOptions): MasterKey {
     let res: Response
     try {
       const signed = await aws.sign(url, { method: 'POST', headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': `TrentService.${op}` }, body: text })
-      res = await o.fetch(signed.url, { method: 'POST', headers: Object.fromEntries(signed.headers), body: text, signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
+      res = await o.fetch(signed.url, { method: 'POST', headers: Object.fromEntries(signed.headers), body: text, redirect: 'error', signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
     } catch {
       // The underlying message can name a header or an address. Say only what failed.
       throw new Error(`AWS KMS ${op} could not be reached.`)
@@ -155,7 +155,7 @@ export function gcpKmsMasterKey(o: GcpKmsOptions): MasterKey {
     const form = new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${signingInput}.${b64url(signature)}` })
     let res: Response
     try {
-      res = await o.fetch(GOOGLE_TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString(), signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
+      res = await o.fetch(GOOGLE_TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString(), redirect: 'error', signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
     } catch {
       throw new Error('Google sign-in for the service account could not be reached.')
     }
@@ -171,7 +171,7 @@ export function gcpKmsMasterKey(o: GcpKmsOptions): MasterKey {
     const send = async (force: boolean) => {
       const bearer = await accessToken(force)
       try {
-        return await o.fetch(url, { method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
+        return await o.fetch(url, { method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
       } catch {
         throw new Error(`Google Cloud KMS ${op} could not be reached.`)
       }

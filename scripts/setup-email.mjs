@@ -63,7 +63,7 @@ export async function provision(owner, ask, send = fetch, file = mailFile) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ui = terminal()
   try {
-    const owner = (await ui.ask('First administrator email? ')).toLowerCase()
+    const owner = (await ui.ask('Which email can the first administrator open? Confirm it with them before entering it. ')).toLowerCase()
     if (await provision(owner, ui.ask)) console.log(`Verified. Add the three settings in ${mailFile} to your host privately. See docs/email.md.`)
   } catch (e) { console.error(e.message); process.exitCode = 1 }
   finally { ui.close() }

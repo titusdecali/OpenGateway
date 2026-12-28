@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { setup } from './setup-cloudflare.mjs'
+import { setup, saveWorkerSecrets } from './setup-cloudflare.mjs'
 
 function simulate(answers, enabled = true) {
   const calls = []
@@ -33,7 +33,7 @@ test('new domain and destination require confirmation before provisioning', asyn
   const approved = await simulate(['admin@example.org', '2', 'notify.example.org', 'y', 'y', '', 'y', 'y'], false)
   assert.equal(approved.calls[1], 'email sending enable notify.example.org')
   assert.equal(approved.calls[3], 'email routing addresses create admin@example.org')
-  assert.equal(approved.calls.at(-1), 'deploy --config .wrangler/opengateway.json')
+  assert.equal(approved.calls.at(-1), 'deploy --config .wrangler/opengateway.json --secrets-file .env.opengateway-worker.json')
 })
 test('reject invalid addresses and option-like inputs', async () => {
   await assert.rejects(simulate(['a@b.com,c@d.com']))
@@ -52,11 +52,11 @@ test('default sender works without zone permissions and never stores the key in 
     commands.push(args)
     return 'database_id = "12345678-1234-1234-1234-123456789012"'
   }, config => {
-    assert.deepEqual(config.vars, {})
+    assert.deepEqual(config.vars, { GW_REQUIRE_MASTER_KEY: '1' })
     assert.equal(config.send_email, undefined)
   }, async owner => { assert.equal(owner, 'admin@example.org'); return 'example@agentmail.to' })
   assert.deepEqual(commands.map(args => args[0]), ['d1', 'deploy'])
-  assert.deepEqual(commands[1].slice(-2), ['--secrets-file', '.env.agentmail.json'])
+  assert.deepEqual(commands[1].slice(-2), ['--secrets-file', '.env.opengateway-worker.json'])
 })
 
 test('signup requires consent and resumes failed verification without rotating the API key', async t => {
@@ -85,4 +85,11 @@ test('signup requires consent and resumes failed verification without rotating t
   assert.equal(requests.length, 3)
   assert.equal(statSync(file).mode & 0o077, 0)
   assert.equal(readFileSync(file, 'utf8').includes('123456'), false)
+  const target = join(dir, 'worker.json')
+  saveWorkerSecrets(file, target)
+  const secrets = JSON.parse(readFileSync(target, 'utf8'))
+  assert.equal(secrets.AGENTMAIL_API_KEY, 'private-key')
+  assert.equal(Buffer.from(secrets.GW_MASTER_KEY, 'base64').length, 32)
+  assert.equal(statSync(target).mode & 0o077, 0)
+  assert.throws(() => saveWorkerSecrets(null, target), { code: 'EEXIST' })
 })

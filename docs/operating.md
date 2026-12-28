@@ -30,6 +30,8 @@ Never include a token, session or password in the URL. Test both the authorized 
 
 ## Upgrade an existing installation
 
+**Using a coding agent?** [Copy the update prompt](../SETUP_PROMPT.md#3-update-opengateway) into your existing OpenGateway deployment project.
+
 OpenGateway does not install new releases itself. Your host may already deploy connected branches automatically. Check its triggers before pushing.
 
 1. **Prepare.** Record the running commit or deployment ID. Read the [changelog](../CHANGELOG.md) and review migrations between versions. Back up the database and confirm you can recover the matching master key or key-store configuration. Keep secrets out of Git. Save a copy of your deployment configuration.

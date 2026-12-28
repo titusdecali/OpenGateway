@@ -339,7 +339,7 @@ export default {
   "Opens in a new tab. Create a key there, copy it, and paste it above.": "새 탭에서 열립니다. 그곳에서 키를 만들고 복사해 위에 붙여 넣으세요.",
   "{live} of {total} keys in use. {n} rejected.": "키 {total}개 중 {live}개 사용 중입니다. {n}개는 거부되었습니다.",
   "Copy this access key now and keep it somewhere safe. It is shown only once.": "지금 이 접근 키를 복사해 안전한 곳에 보관하세요. 한 번만 보여 줍니다.",
-  "Gateway address": "게이트웨이 주소",
+  "OpenGateway API URL": "OpenGateway API URL",
   "Copy address": "주소 복사",
   "Paste the key and this address into any app that asks for an OpenAI key and address.": "OpenAI 키와 주소를 묻는 앱이라면 어디든 이 키와 주소를 붙여 넣으세요.",
   "This access key allows more than one app, so each call names its app. The example code shows how.": "이 접근 키는 여러 앱에 쓸 수 있어서, 호출할 때마다 앱을 밝혀야 합니다. 예제 코드에 방법이 있습니다.",

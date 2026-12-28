@@ -7,6 +7,7 @@ type Call = { url: string; method: string; headers: Headers; body: unknown }
 function fake(...answers: (() => Response)[]) {
   const calls: Call[] = []
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    expect(init?.redirect).toBe('error')
     const text = typeof init?.body === 'string' ? init.body : undefined
     calls.push({
       url: String(input), method: init?.method ?? 'GET', headers: new Headers(init?.headers),

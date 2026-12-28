@@ -23,7 +23,7 @@ export async function timedFetch(fetchFn: typeof fetch, url: string, init: Reque
   const timer = setTimeout(() => controller.abort(new DOMException(`no answer within ${ms} ms`, 'TimeoutError')), ms)
   const stop = () => clearTimeout(timer)
   try {
-    return { res: await fetchFn(url, { ...init, signal: controller.signal }), stop }
+    return { res: await fetchFn(url, { ...init, redirect: 'error', signal: controller.signal }), stop }
   } catch (e) {
     stop()
     throw networkError(e)

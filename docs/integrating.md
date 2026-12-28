@@ -2,13 +2,17 @@
 
 Start with one server-side feature, such as support chat. You’re done when a request **from that feature** appears in **Calls** under the right app and model.
 
-- **No gateway yet?** [Install it](../README.md#set-it-up-for-your-company) or [give the setup prompt to a coding agent](../SETUP_PROMPT.md#1-install-opengateway).
+- **Haven’t installed OpenGateway yet?** [Install it](../README.md#set-it-up-for-your-company) or [install and connect your app with one prompt](../SETUP_PROMPT.md#install-opengateway-and-connect-my-app).
 - **Already finished the wizard?** Reuse its app key. [Check compatibility](compatibility.md) before skipping to step 2.
-- **Joining a team?** Ask your admin for a key limited to your app, its gateway address and an allowed model choice. Have the key delivered through your team’s secret manager.
+- **Joining a team?** Ask your admin for a key limited to your app, the OpenGateway URL and an allowed model choice. Have the key delivered through your team’s secret manager.
 
-**Using a coding agent?** [Copy prompt 2](../SETUP_PROMPT.md#2-connect-my-app) into the repository that makes the AI calls.
+**Using a coding agent?** [Copy the app integration prompt](../SETUP_PROMPT.md#2-connect-my-app) into the repository that makes the AI calls.
 
 ## Before switching an existing app
+
+**Measure the real request path.** OpenGateway adds network and database work before contacting the model. Compare direct and routed requests from your app’s backend using the same model and input. Check time to first token, total response time and error rate. Test with approved costs and keep the previous route available for rollback.
+
+Workers normally run [near the incoming request](https://developers.cloudflare.com/workers/configuration/placement/). Opening the dashboard does not establish where a backend request runs. Check provider availability from the deployed app. For example, [Google lists supported Gemini API regions](https://ai.google.dev/gemini-api/docs/available-regions).
 
 Check the [compatibility table](compatibility.md) first. Identify the exact model, routing options, retries and streaming behavior you need to keep. The wizard’s `cheapest` choice is for a first test. It can change an existing app’s model. Keep incompatible routes unchanged and record which requests will be missing from the dashboard.
 
@@ -45,7 +49,7 @@ Use a server-side client that supports **OpenAI Chat Completions** and a custom 
 
 | App setting | What to enter |
 | --- | --- |
-| Base URL | Copy **Gateway address**, including `/v1` exactly once. Example: `https://gateway.example.com/v1` |
+| Base URL | Copy **OpenGateway API URL**, including `/v1` exactly once. Example: `https://gateway.example.com/v1` |
 | API key | The app’s **access key** (`gw_…`). Keep the provider key in OpenGateway. |
 | Model | For a new test, copy **Model**. For an existing app, preserve its exact model and [check key restrictions](compatibility.md). |
 

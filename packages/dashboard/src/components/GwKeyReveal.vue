@@ -47,7 +47,7 @@ const stops = computed(() => (props.expiresAt === null
     <p class="muted">{{ stops }}</p>
     <div class="kr-address">
       <div>
-        <p class="kicker">{{ t('Gateway address') }}</p>
+        <p class="kicker">{{ t('OpenGateway API URL') }}</p>
         <code class="kr-value">{{ address }}</code>
       </div>
       <GwCopy :text="address" :label="t('Copy address')" />

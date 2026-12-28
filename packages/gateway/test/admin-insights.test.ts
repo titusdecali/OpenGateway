@@ -97,6 +97,7 @@ test('a failed model call is logged, and the answer says no model answered', asy
   const rows = await insightRows()
   expect(rows.length).toBeGreaterThanOrEqual(1)
   expect(rows.every((r) => r.status === 'failed' && r.cost_usd === 0)).toBe(true)
+  expect(JSON.parse(rows[0]!.attempts)[0].error).toBe('Provider HTTP 503')
 })
 
 test('one person gets a fixed number of answers an hour', async () => {

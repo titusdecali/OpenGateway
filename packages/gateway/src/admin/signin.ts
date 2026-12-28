@@ -83,19 +83,42 @@ export async function needsSetup(db: Db): Promise<boolean> {
 
 type OwnerDeps = Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'ownerEmail' | 'localSetupKey'>
 
-/** Only the host can select the destination. Never disclose it to the public setup page. */
-export async function requestOwnerCode(deps: OwnerDeps): Promise<void> {
+// Share timing and a masked reminder across tabs. Never publish the full recipient or the code.
+export async function setupDelivery(deps: OwnerDeps) {
+  const email = normalizeEmail(deps.ownerEmail ?? '')
+  const [local, domain] = email.split('@')
+  const hint = local?.slice(0, 1) + '•••@' + domain?.slice(0, 1) + '•••' + (domain?.slice(domain.lastIndexOf('.')) ?? '')
+  const now = deps.now()
+  const recent = await deps.db.selectFrom('login_codes').select(['created_at', 'expires_at', 'used_at'])
+    .where('purpose', '=', 'setup').where('email', '=', email)
+    .where('created_at', '>', now - HOUR_MS).orderBy('created_at', 'desc').execute()
+  const active = recent.find(row => row.used_at === null && row.expires_at > now)
+  const minute = recent[0] ? recent[0].created_at + 60_000 - now : 0
+  const limit = recent[MAX_CODES_PER_HOUR - 1]
+  const hour = limit ? limit.created_at + HOUR_MS - now : 0
+  return { hint, retrySeconds: Math.ceil(Math.max(0, minute, hour) / 1000),
+    validSeconds: active ? Math.ceil((active.expires_at - now) / 1000) : 0 }
+}
+
+/** The visitor must supply the address the installer already selected. */
+export async function requestOwnerCode(deps: OwnerDeps, typed: string, client: string): Promise<void> {
   const email = normalizeEmail(deps.ownerEmail ?? '')
   const sender = deps.email
   if (!email || !sender || !deps.emailFrom || deps.localSetupKey) {
-    throw fail('invalid_input', 'Owner email delivery is not configured.', 'Set GW_OWNER_EMAIL and a working email sender on the host.')
+    throw fail('invalid_input', 'Administrator email delivery is not configured.', 'Set GW_OWNER_EMAIL and a working email sender on the host.')
+  }
+  const key = 'setup-address:' + client
+  if (await countWrongTries(deps, key) >= MAX_WRONG_TRIES) {
+    throw fail('rate_limited', 'Too many incorrect addresses.', 'Wait ten minutes and check the address with your installer.')
+  }
+  if (normalizeEmail(typed) !== email) {
+    await noteWrongTry(deps, key)
+    throw fail('invalid_input', 'This email does not match the first administrator address.', 'Ask the person or AI agent that installed OpenGateway which address they configured.')
   }
   const now = deps.now()
-  const recent = await deps.db.selectFrom('login_codes').select('created_at')
-    .where('purpose', '=', 'setup').where('email', '=', email)
-    .where('created_at', '>', now - HOUR_MS).execute()
-  if (recent.some(r => r.created_at > now - 60_000) || recent.length >= MAX_CODES_PER_HOUR) {
-    throw fail('rate_limited', 'A setup code was requested recently.', 'Check the owner inbox. Wait a minute between requests, up to five per hour.')
+  const delivery = await setupDelivery(deps)
+  if (delivery.retrySeconds > 0) {
+    throw fail('rate_limited', 'Please wait before requesting another setup code.', 'Use the latest code if one arrived.')
   }
   const code = randomCode()
   const shown = `${code.slice(0, 4)}-${code.slice(4)}`

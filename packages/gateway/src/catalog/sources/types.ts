@@ -28,7 +28,7 @@ export const positiveInt = (v: unknown): number | null => (typeof v === 'number'
 export async function getJson(fetchFn: typeof fetch, url: string, headers: Record<string, string>): Promise<unknown> {
   let res: Response
   try {
-    res = await fetchFn(url, { headers, signal: AbortSignal.timeout(LIST_TIMEOUT_MS) })
+    res = await fetchFn(url, { headers, redirect: 'error', signal: AbortSignal.timeout(LIST_TIMEOUT_MS) })
   } catch (e) {
     throw new SourceError(`network error: ${e instanceof Error ? e.name : 'unknown'}`)
   }

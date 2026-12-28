@@ -2,6 +2,19 @@
 
 Read this before you decide to trust the gateway with a business's provider keys and spend. It says what the gateway protects, what it stores, what it leaves out, and what it cannot do.
 
+## Where your data goes
+
+OpenGateway runs on infrastructure you control. It does not send analytics or a copy of your data to the OpenGateway team. Access to your hosting account, backups, database and dashboard is under your control.
+
+| Destination | What it processes |
+| --- | --- |
+| Your deployment | Accounts, settings, encrypted provider keys and [call records](#what-is-logged). Cloud hosting means your host operates the infrastructure. |
+| AI providers | Requests you route to them and the provider credentials needed to authenticate. Model catalog updates also contact provider APIs. |
+| Email provider | Recipient addresses, sign-in and setup codes, invitations and alert details. This includes AgentMail if you choose it. |
+| Optional features | A [judge model](rules.md) can receive prompt content. AI reports can send usage figures and names to the report model. Single sign-on and external key services contact their configured providers. |
+
+Review the privacy and retention policies of the services you choose. Limit who can read logs, backups and email delivery history.
+
 ## What is stored, and how
 
 | Secret | How it is stored | Notes |
@@ -10,13 +23,13 @@ Read this before you decide to trust the gateway with a business's provider keys
 | Gateway tokens (`gw_...`) | Only a SHA-256 hash. | The token is shown once, in the answer that makes it. A lost token cannot be shown again. Make a new one. |
 | Sessions (cookie and `gws_...`) | Only a hash. | A session lasts 12 hours and is not extended. |
 | Sign-in codes, setup codes, single sign-on state | Only a hash. | A code works once. |
-| Master key | Not stored by the gateway. It comes from `GW_MASTER_KEY`, or from AWS KMS or Google Cloud KMS. | With a KMS key, the gateway holds no master key at all. |
+| Master key | The guided Cloudflare install sets `GW_MASTER_KEY` as a Worker secret. Older or manual Workers without that setting can store the generated key in D1. | Protect the original key and database backups separately. Never replace a live master key without migrating the encrypted data. |
 
 Whoever holds both the database and the master key can read every provider key. Keep them in different places. Back up the master key apart from the database. If you lose it, the stored provider keys are lost, and you add them again.
 
 With a key store (AWS KMS or Google Cloud KMS), the gateway keeps each unwrapped data key in memory for 5 minutes (at most 500 keys) so a call needs no key-store request. A retired or deleted key row is dropped from that cache at once. Every key-store request has a 5 second time limit.
 
-In hosted mode, no provider key, gateway token, session, or sign-in code is written to a log, a response, or an error message. Provider errors are cut to 500 characters, and the provider key is removed from them (also when the key is cut off at the end of the text). Messages about settings name the variable and never print its value.
+The dashboard only returns a provider key hint. Copy new OpenGateway app keys when issued. API responses use `Cache-Control: no-store`. Set clients to the final HTTPS OpenGateway URL because built-in clients refuse redirects on authenticated API requests.
 
 ## What is logged
 
@@ -33,10 +46,10 @@ A row **does not** hold the prompt, the answer, a provider key, or the text a ru
 
 **The gateway does not record prompts or answers in this release.** A namespace has a `log_text` flag and a `text_retention_days` value, and they are saved, but nothing reads them yet. Setting `log_text` does not turn recording on.
 
-Two fields hold text that you or the provider supply:
+Keep private information out of user-supplied fields.
 
 - `purpose` and `metadata` are stored as sent. Put ids in them, not names, not secrets, not prompt text. `metadata` is limited to 2 KB and `purpose` to 500 characters.
-- A failed attempt keeps up to 500 characters of the provider's error text, with the key removed. A provider can echo part of a prompt in an error. People who can read logs (viewers and up) can read it.
+- New provider failures record a status and controlled summary. Older logs and backups may include provider error text. Restrict access and review their retention before sharing.
 
 **Written reports send log numbers to a provider.** They are off by default. When an admin turns them on, a report or a question on the Overview page sends that page's numbers and names (namespaces, people, agents, models, spend, counts) to the provider of the report model. No prompt or answer text is sent. See [dashboard.md](dashboard.md).
 
@@ -46,7 +59,7 @@ Hosted gateways do not print setup or sign-in codes. See the local development e
 
 ## The `gw` tool
 
-The session lives only in `session.json` (mode 0600). The tool refuses an `http://` gateway address unless the host is `localhost`, `127.0.0.1`, or `[::1]` (or you pass `--insecure-http`). It opens the browser without a shell and only for an address on the gateway's own host. The Python helper refuses redirects, so the token never goes to another address. The TypeScript helper turns off automatic OpenAI retries and preserves an explicit per-call request ID.
+The session lives only in `session.json` (mode 0600). The tool refuses an `http://` OpenGateway URL unless the host is `localhost`, `127.0.0.1`, or `[::1]` (or you pass `--insecure-http`). It opens the browser without a shell and only for an address on the gateway's own host. The Python helper refuses redirects, so the token never goes to another address. The TypeScript helper turns off automatic OpenAI retries and preserves an explicit per-call request ID.
 
 ## Who can do what
 
@@ -55,9 +68,9 @@ The session lives only in `session.json` (mode 0600). The tool refuses an `http:
 - Only admins add provider keys, namespaces, users, rules, and caps.
 - Turning a user off, or changing their role, ends their sessions at once. A token made by or for a user who is turned off stops working.
 
-## Protect the owner inbox
+## Protect the first administrator email
 
-The installer configures one owner address on the host. The first administrator must prove access to that inbox. Protect host settings and the email account. Later changes to the owner variable cannot reset or transfer an existing account.
+The installer must confirm the first administrator email with that person. The public setup page shows a masked hint and confirms a matching address before emailing a code. The first administrator must prove access to that inbox. Protect host settings and the email account. Later changes to the owner variable cannot reset or transfer an existing account.
 
 Only an explicit private Node trial with `GW_LOCAL_SETUP_KEY` and a loopback public URL permits setup without email. Without a sender, this mode prints sign-in codes to the console. Anyone with those logs could impersonate a member. Never expose this mode to other users.
 

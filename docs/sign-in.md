@@ -2,11 +2,11 @@
 
 ## Sign-in help
 
-Open your gateway address followed by `/admin`. A dashboard password is separate from the app access key and the provider key.
+Open your OpenGateway URL followed by `/admin`. A dashboard password is separate from the app access key and the provider key.
 
 | Situation | What to do |
 | --- | --- |
-| **First owner** | Select **Send setup code**. Use the owner inbox configured on the host. Save your password before creating the account. |
+| **First administrator** | Ask your installer for the exact email they configured. Enter it and select **Send setup code** once. Only you should enter the code and password. |
 | **Invited teammate** | Use the email address your admin added. Choose **No password yet, or forgot it? Sign in with an email code** or your configured single sign-on provider. Set a password under **Your account → Password** if needed. |
 | **Change a known password** | Open your name in the sidebar → **Your account → Password**. Enter your current password and a new unique password of 10–200 characters. |
 | **Forgot your password** | Select **Sign in with an email code**. Enter the newest code within 10 minutes. Once signed in, open **Your account → Password** within 10 minutes of that sign-in to replace the password without the old one. |
@@ -22,7 +22,7 @@ A sign-in gives a session that lasts 12 hours. The session is not extended. A br
 
 ## The first admin
 
-Before signup, [set the owner address and sender](email.md). Select **Send setup code** at `/admin`. The code goes only to that inbox, works once and expires in 10 minutes. Enter the same email, your name, password and code. Wait one minute between requests. Use the newest code. After five wrong attempts, wait 10 minutes before requesting another. Setup closes when the first account exists.
+Before signup, [confirm the first administrator email and sender](email.md). The setup code prevents someone else from taking the first administrator account. Select **Send setup code** at `/admin`. The code goes only to that inbox, works once and expires in 10 minutes. Enter the same email, your name, password and code. Wait one minute between requests. Use the newest code. After five wrong attempts, wait 10 minutes before requesting another. Setup closes when the first account exists.
 
 ## Confirm recovery before inviting anyone
 

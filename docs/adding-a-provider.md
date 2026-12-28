@@ -31,7 +31,7 @@ acme: openAICompatible({
 
 The adapter sends `Authorization: Bearer <key>`, the model id, the messages, the output limit under the field name you chose, and the allowed passthrough fields. It reads the text, the finish reason, and the usage. It turns an error answer into a clean error: HTTP 5xx, 429, a timeout, a dropped connection, and an unusable 200 answer move the call to the next model. A 4xx other than 429 does not. It also sets time limits (120 s for a whole answer; 60 s to the first byte and 90 s between chunks for a stream).
 
-The provider's own error text is never sent to the caller. It goes to the log row, with the key scrubbed out.
+Keep raw provider errors out of responses and logs. Use a status and a fixed diagnostic summary.
 
 ## Step 2: the catalog source
 

@@ -89,7 +89,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
         raise GatewayError(
             "redirect",
-            f"The gateway address answered with a redirect (HTTP {code}). The token was not sent on.",
+            f"The OpenGateway URL answered with a redirect (HTTP {code}). The token was not sent on.",
             "Use the final address of the gateway as the base URL, for example the https:// address.",
             code,
         )

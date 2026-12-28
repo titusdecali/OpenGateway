@@ -218,9 +218,9 @@ test('an unexpected error returns a plain 500 and writes one failed row', async 
   })
   expect(text).not.toContain('secret-detail-xyz')
   expect(spy).toHaveBeenCalledTimes(1)
-  // Only the error name and message are printed, never the error object.
+  // No exception messages or objects are printed.
   expect(spy.mock.calls[0]!.every((a) => typeof a === 'string')).toBe(true)
-  expect(spy.mock.calls[0]!.join(' ')).toContain('secret-detail-xyz')
+  expect(spy.mock.calls[0]!.join(' ')).not.toContain('secret-detail-xyz')
   const rows = await logs(deps)
   expect(rows).toHaveLength(1)
   expect(rows[0]).toMatchObject({ status: 'failed', error_code: 'internal_error', actor_id: 'u1' })
@@ -458,7 +458,7 @@ test('fallback on 500: the second model answers; both attempts are logged', asyn
   const rows = await logs(deps)
   expect(rows).toHaveLength(1)
   expect(rows[0]).toMatchObject({ status: 'ok', model: 'openrouter/x/mid', attempt_count: 2 })
-  expect(attemptsOf(rows[0]!)).toEqual([{ ...T('top'), status: 500, error: 'boom' }, { ...T('mid'), status: 200 }])
+  expect(attemptsOf(rows[0]!)).toEqual([{ ...T('top'), status: 500, error: 'Provider HTTP 500' }, { ...T('mid'), status: 200 }])
 })
 
 test('fallback on 429: the second model answers', async () => {
@@ -470,7 +470,7 @@ test('fallback on 429: the second model answers', async () => {
   expect((await res.json() as any).model).toBe('openrouter/x/mid')
   const rows = await logs(deps)
   expect(rows[0]).toMatchObject({ status: 'ok', model: 'openrouter/x/mid', attempt_count: 2 })
-  expect(attemptsOf(rows[0]!)).toEqual([{ ...T('top'), status: 429, error: 'slow down' }, { ...T('mid'), status: 200 }])
+  expect(attemptsOf(rows[0]!)).toEqual([{ ...T('top'), status: 429, error: 'Provider rate limit (HTTP 429)' }, { ...T('mid'), status: 200 }])
 })
 
 test('fallback on a timeout: the first attempt is logged with status 0', async () => {
@@ -591,7 +591,7 @@ test('fallback uses the key of the second provider', async () => {
   expect((await logs(deps))[0]).toMatchObject({ status: 'ok', provider: 'openai', provider_key_label: 'oa-main', model: 'openai/gpt-mid', attempt_count: 2 })
 })
 
-test('an error inside a stream after a fallback: the caller gets the safe text; the log keeps the scrubbed provider text', async () => {
+test('an error inside a stream after a fallback: the caller gets the safe text; the log stores a fixed summary', async () => {
   const errStream = () => new Response(
     'data: {"choices":[{"index":0,"delta":{"content":"Hello"}}]}\n\ndata: {"error":{"code":502,"message":"upstream detail sk-or-test-key-1234"}}\n\n',
     { status: 200, headers: { 'content-type': 'text/event-stream' } })
@@ -605,7 +605,7 @@ test('an error inside a stream after a fallback: the caller gets the safe text; 
   expect(text).not.toContain('upstream detail')
   const row = (await logs(deps))[0]!
   expect(row).toMatchObject({ status: 'failed', error_code: 'provider_error', attempt_count: 2 })
-  expect(attemptsOf(row)).toEqual([{ ...T('top'), status: 500, error: 'boom' }, { ...T('mid'), status: 200, error: 'upstream detail [provider key]' }])
+  expect(attemptsOf(row)).toEqual([{ ...T('top'), status: 500, error: 'Provider HTTP 500' }, { ...T('mid'), status: 200, error: 'Provider stream failed' }])
   expect(row.attempts).not.toContain('sk-or-test-key-1234')
 })
 
@@ -667,7 +667,7 @@ test('a broken key on the second candidate is skipped; the third answers', async
   const row = (await logs(deps))[0]!
   expect(row.attempt_count).toBe(3)
   expect(attemptsOf(row)).toEqual([
-    { ...T('top'), status: 500, error: 'boom' },
+    { ...T('top'), status: 500, error: 'Provider HTTP 500' },
     { model: 'openrouter/x/mid', provider: 'openai', status: 0, error: 'the gateway could not read this provider key' },
     { ...T('low'), status: 200 },
   ])
@@ -710,17 +710,17 @@ test('a key cut off at the end of the provider text is removed from the log', as
   const { token } = await seedThree(deps)
   await run(deps, token, smart())
   const error = attemptsOf((await logs(deps))[0]!)[0]!.error!
-  expect(error.endsWith('[provider key]')).toBe(true)
+  expect(error).toBe('Provider HTTP 400')
   expect(error).not.toContain(key.slice(0, 10))
 })
 
-test('a text that ends with only 5 characters of the key is left unchanged', async () => {
+test('even a short fragment of the key in a provider error stays out of logs', async () => {
   const body = 'a'.repeat(20) + 'sk-or'
   const { fetchImpl } = routedFetch({ 'x/top': () => new Response(body, { status: 400 }) })
   const { deps } = await makeDeps(fetchImpl)
   const { token } = await seedThree(deps)
   await run(deps, token, smart())
-  expect(attemptsOf((await logs(deps))[0]!)[0]!.error).toBe(body)
+  expect(attemptsOf((await logs(deps))[0]!)[0]!.error).not.toContain(body)
 })
 
 test('an unusable 200 on the first model, then a good answer: the failed attempt is marked as possibly billed', async () => {
@@ -742,10 +742,10 @@ test('a timed-out attempt is marked as possibly billed; a clean 500 is not', asy
   await run(deps, token, smart())
   const attempts = attemptsOf((await logs(deps))[0]!)
   expect(attempts[0]).toMatchObject({ status: 0, mayHaveBilled: true })
-  expect(attempts[1]).toEqual({ ...T('mid'), status: 500, error: 'boom' })
+  expect(attempts[1]).toEqual({ ...T('mid'), status: 500, error: 'Provider HTTP 500' })
 })
 
-test('the scrub uses the key of the provider that failed', async () => {
+test('fallback keeps the second provider’s response body out of the log', async () => {
   const { fetchImpl } = routedFetch({ 'x/top': boom, 'gpt-mid': () => new Response('bad key sk-openai-test-9999 here', { status: 500 }), 'x/low': okJson })
   const { deps } = await makeDeps(fetchImpl)
   const { token } = await seedThree(deps)
@@ -753,7 +753,7 @@ test('the scrub uses the key of the provider that failed', async () => {
   expect((await run(deps, token, smart())).status).toBe(200)
   const row = (await logs(deps))[0]!
   const second = attemptsOf(row)[1]!
-  expect(second.error).toContain('[provider key]')
+  expect(second.error).toBe('Provider HTTP 500')
   expect(second.error).not.toContain('sk-openai-test-9999')
   expect(row.attempts).not.toContain('sk-openai-test-9999')
 })

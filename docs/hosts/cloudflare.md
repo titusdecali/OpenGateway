@@ -14,16 +14,16 @@ pnpm exec wrangler login
 pnpm setup:cloudflare
 ```
 
-Check the account printed by Wrangler. With multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` to the intended account first. Enter the first administrator’s inbox and choose how to send email.
+Check the account printed by Wrangler. With multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` to the intended account first. Ask the first administrator which email they can access. Use the confirmed address and choose how to send email.
 
 1. **AgentMail, no domain required** — Approve creation of a free sender and type the six-digit verification code in your terminal. The helper saves credentials privately in `.env.agentmail.json` and uploads them as Worker secrets when you approve deployment. [Limits, existing accounts and resuming setup](../email.md#free-sender-without-a-domain).
 2. **Cloudflare, your domain** — Pick an enabled domain or a subdomain you control. The helper proposes `noreply@` on that domain and asks before adding DNS records or requesting verification. On Workers Free, verify each destination before inviting people. [Cloudflare requirements](https://developers.cloudflare.com/email-service/get-started/send-emails/).
 
 Confirm the database creation and deployment prompts.
 
-Keep a private backup of `.wrangler/opengateway.json`. Use `pnpm deploy:cloudflare` for future deployments with that configuration. The Worker generates a master key in D1 on first use. For independent key storage, use the manual steps instead.
+Back up `.wrangler/opengateway.json` and keep the private `.env.opengateway-worker.json` in a password manager separate from D1 backups. The installer generates the master key locally and uploads it as a Worker secret. It refuses to start without that key. Once backed up and deployed, remove the local secret files from shared machines. Use `pnpm deploy:cloudflare` for updates. Existing installations must keep their original master key.
 
-Open the printed Worker URL at `/admin`. Select **Send setup code**, check the owner inbox and finish signup. [Verify recovery and configure alerts](../email.md#verify-it-works).
+**Hand off to the first administrator.** Tell them the OpenGateway URL and the exact address they chose. The person opens `/admin`, requests the code once and checks that address for **[OpenGateway] Verify the first administrator**. The AI agent must pause before signup. [Verify recovery and configure alerts](../email.md#verify-it-works).
 
 If Wrangler cannot manage sending or destinations, use Cloudflare’s dashboard or [another email provider](../email.md). If D1 already exists, keep its ID and finish manually. Never run fresh provisioning to repair an existing Worker.
 
@@ -37,7 +37,7 @@ If Wrangler cannot manage sending or destinations, use Cloudflare’s dashboard 
   pnpm install
   ```
 
-- An owner inbox and [one email sender](../email.md).
+- An email address the first administrator can open and [one email sender](../email.md).
 
 You do not need to install Wrangler. The commands below run it with `npx`.
 
@@ -69,7 +69,7 @@ All commands run from the repository root, where `wrangler.jsonc` is.
 
    You do not make tables. The Worker creates them on its first request.
 
-4. Optional: make your own master key and store it as a Worker secret. The master key protects the provider keys you add later. Without this step, the gateway makes one on its first start and keeps it in D1, next to the data it protects.
+4. For a new manual deployment, make your own master key and store it as a Worker secret. The master key protects the provider keys you add later. Without this step, the gateway makes one on its first start and keeps it in D1, next to the data it protects.
 
    ```
    openssl rand -base64 32

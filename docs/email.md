@@ -7,11 +7,11 @@ OpenGateway uses one outbound sender for owner verification, password recovery, 
 For a small team without an existing sender, use **AgentMail**. Messages come from an assigned address like `opengateway-…@agentmail.to`. You need a working inbox for the owner, no DNS records and no credit card. AgentMail is a separate service. It processes the recipient addresses, sign-in codes and alert content. Treat access to its account, sent mail and API key like access to recovery emails.
 
 1. **New Cloudflare Worker** — Run [the guided install](hosts/cloudflare.md#guided-install) and accept option 1. **Other hosts** — Run `pnpm setup:email` from the repository root in your private terminal.
-2. Enter the owner inbox. Approve [creating the free sender](https://docs.agentmail.to/api-reference/agent/sign-up) and enter the six-digit AgentMail code in the terminal. A mistyped code? Run the same command again with the same address to resume. Keep the private pending file until verification succeeds.
+2. Enter the email address the first administrator has confirmed they can open. Approve [creating the free sender](https://docs.agentmail.to/api-reference/agent/sign-up) and enter the six-digit AgentMail code in the terminal. A mistyped code? Run the same command again with the same address to resume. Keep the private pending file until verification succeeds.
 3. The helper saves three settings in the Git-ignored file `.env.agentmail.json`. The guided Worker installer uploads them as secrets on the first deployment. On another host, copy each name and value into its secret settings or `deploy/.env` privately. Use `NAME=value` lines in Docker. Never paste the JSON into chat. Back up the file securely outside the repository.
 4. [Verify OpenGateway delivery](#verify-it-works). This second code is for your dashboard account.
 
-If you stopped after creating D1, use `pnpm exec wrangler deploy --config .wrangler/opengateway.json --secrets-file .env.agentmail.json` for the initial deployment. Later updates use `pnpm deploy:cloudflare`.
+If you stopped after creating D1, use `pnpm exec wrangler deploy --config .wrangler/opengateway.json --secrets-file .env.opengateway-worker.json` for the initial deployment. Later updates use `pnpm deploy:cloudflare`.
 
 **Already have AgentMail?** Use the existing inbox address as `EMAIL_FROM`, set `AGENTMAIL_API_KEY` and `GW_OWNER_EMAIL` privately on your host. Skip account creation. Repeating provider signup may rotate your existing key.
 
@@ -65,8 +65,10 @@ Restart or redeploy. On an existing gateway, preserve the database, encryption k
 
 ## Verify it works
 
-1. Visit `/admin` and select **Send setup code**. Only the preconfigured owner gets the message. Enter that address, your name, a unique password and the latest code within 10 minutes. Select **Create account**.
+1. The installer gives you the OpenGateway URL and the exact first administrator email. At `/admin`, check the masked hint and enter that address, your name and password. Select **Send setup code** once. A code proves that you control the address before OpenGateway grants admin access. Check that address for **[OpenGateway] Verify the first administrator**. Enter the newest code within 10 minutes and choose **Create account**. If the page shows a countdown, check for the existing email before requesting another.
 2. Keep this session open. In a private window choose **Sign in with email code** and confirm you can sign in. To replace a forgotten password, open **Your account → Password** within 10 minutes of signing in by email.
 3. Add people in **Access → People**. Under **Alerts and limits → New alert**, choose a threshold, time period and active members. Sending a test email does not create an alert.
+
+**An agent set this up and you don’t know the address?** Ask it to confirm only the value of `GW_OWNER_EMAIL` from the installation handoff. Keep passwords, keys and codes private. If you cannot open that email, have the installer correct the address before signup and check delivery. Changing this setting cannot transfer an existing account.
 
 **No message?** Check spam, the configured owner and sender, provider activity, daily limits and recipient restrictions. For AgentMail, confirm the inbox belongs to the configured account. Wait one minute before requesting another setup code. Five requests per hour are allowed. Never send a code to your agent. A successful health check alone cannot confirm email delivery.

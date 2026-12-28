@@ -12,6 +12,7 @@ interface Call { url: string; headers: Record<string, string> }
 function fake(respond: (url: string) => Response) {
   const calls: Call[] = []
   const fetchFn = (async (url: string, init: RequestInit) => {
+    expect(init.redirect).toBe('error')
     calls.push({ url, headers: init.headers as Record<string, string> })
     return respond(url)
   }) as unknown as typeof fetch

@@ -217,3 +217,13 @@ The guided default is AgentMail because the installer needs a free sender withou
 ## Switching from starter email
 
 The host-managed AgentMail sender is the exception to host precedence. Otherwise starter users would need a redeploy to change providers. Require proof of inbox delivery through the proposed sender before switching, including on return to AgentMail. A provider accepting an API request alone is insufficient. Save the verified replacement as one sealed record to keep the sender and key together. Keep the original host credentials and leave other host-managed services locked. Reconsider if operators need to lock starter delivery by policy.
+
+## Choosing a setup prompt
+
+An app can already make AI calls before OpenGateway is installed. Lead with one install-and-connect prompt for that case. Separate dashboard-only setup, connecting an app and updating an existing deployment so returning users keep their data. Identify the OpenGateway URL, dashboard path and API base explicitly.
+
+## Private setup and key handling
+
+The person receiving the first admin code chooses their email. Agents must confirm it and hand off before signup. A masked hint and a shared resend timer replace ambiguous inbox directions without publishing the full address. The OpenGateway team receives no built-in telemetry. Providers still process requests, so scope privacy claims accordingly.
+
+Separate new guided Worker master keys from D1. Keep existing deployments compatible because changing a key without migration loses access to encrypted data. Refuse automatic redirects on credential-bearing requests and prevent API response caching. Raw upstream failures could carry private data, so retain fixed summaries instead of redacting arbitrary provider text. Reconsider only for an explicitly reviewed diagnostic format.

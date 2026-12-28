@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Security and onboarding
+
+- New guided Cloudflare installations keep the master key in a Worker secret. Existing installations must preserve their original master key.
+- New call logs use controlled provider error summaries. Authenticated API fetches refuse redirects and API responses disable caching. Configure the final HTTPS URL directly.
+- The first administrator confirms the configured email before requesting a setup code. The signup page shows a masked reminder and shares the resend timer across tabs.
+- Separate prompts cover first-time setup, installation only, connecting an app and updating OpenGateway.
+
 Tested with a local fake provider. No real model has written a report yet.
 
 ### Added

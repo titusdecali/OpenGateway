@@ -87,7 +87,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
       method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      credentials: 'same-origin',
+      credentials: 'same-origin', redirect: 'error', cache: 'no-store',
     })
   } catch {
     throw new ApiError(0, 'network', 'The gateway did not answer.', 'Check that the gateway is running, then try again.')
@@ -115,6 +115,7 @@ export interface User { id: string; email: string; name: string; role: Role; dis
 export interface GatewayState {
   needsSetup: boolean
   setupNeedsCode: boolean
+  setupDelivery?: { hint: string; retrySeconds: number; validSeconds: number }
   setupMode?: 'local' | 'email' | 'missing_owner' | 'missing_sender'
   signedIn: boolean
   user?: User

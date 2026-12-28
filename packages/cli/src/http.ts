@@ -17,7 +17,7 @@ export class UsageError extends CliError {
   constructor(message: string, fix = '') { super(message, fix, 2) }
 }
 
-const NOT_SIGNED_IN = 'Run `gw login --url <gateway url>`.'
+const NOT_SIGNED_IN = 'Run `gw login --url <OpenGateway URL>`.'
 
 /** The saved session, or an error that says to sign in. */
 export function requireSession(env: Env): Config {
@@ -37,7 +37,7 @@ export async function errorFrom(res: Response): Promise<CliError> {
     if (res.status === 401 && e.code === 'not_signed_in') return new CliError(e.message, 'Run `gw login` to sign in again.')
     return new CliError(e.message, fix)
   }
-  return new CliError(`The gateway answered with HTTP ${res.status}.`, 'Check the gateway address and that the gateway is running.')
+  return new CliError(`The gateway answered with HTTP ${res.status}.`, 'Check the OpenGateway URL and that the gateway is running.')
 }
 
 export interface CallOptions {
@@ -56,13 +56,13 @@ export async function call(env: Env, base: string, path: string, o: CallOptions 
   headers['x-gw-csrf'] = '1'
   let res: Response
   try {
-    res = await env.fetch(base + path, { method: o.method ?? 'GET', headers, ...(o.body === undefined ? {} : { body: JSON.stringify(o.body) }) })
+    res = await env.fetch(base + path, { method: o.method ?? 'GET', redirect: 'error', headers, ...(o.body === undefined ? {} : { body: JSON.stringify(o.body) }) })
   } catch (e) {
     // The error text of a failed request can hold the address only. It never holds a header value.
     throw new NetworkError(`Could not reach ${base}.`, e instanceof Error && e.message ? `The network said: ${e.message}` : 'Check the address and your network.')
   }
   if (!res.ok) throw await errorFrom(res)
-  try { return await res.json() } catch { throw new CliError('The gateway answer was not JSON.', 'Check the gateway address.') }
+  try { return await res.json() } catch { throw new CliError('The gateway answer was not JSON.', 'Check the OpenGateway URL.') }
 }
 
 /** A call to the admin API with the saved session. */

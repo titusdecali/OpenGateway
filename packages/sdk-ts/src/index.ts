@@ -9,7 +9,7 @@ export type Tier = (typeof TIERS)[number]
 export interface Message { role: string; content: unknown }
 
 export interface GatewayOptions {
-  /** Gateway address, for example `https://gateway.example.com`. */
+  /** OpenGateway URL, for example `https://gateway.example.com`. */
   baseUrl: string
   /** A gateway token (`gw_...`), or a function that returns one. The function is called for every request. */
   token: string | (() => string | Promise<string>)
@@ -162,7 +162,7 @@ export function createGateway(options: GatewayOptions) {
     const headers: Record<string, string> = { authorization: `Bearer ${await getToken()}` }
     if (init.body !== undefined) headers['content-type'] = 'application/json'
     const res = await doFetch(base + path, {
-      method: init.method, headers,
+      method: init.method, redirect: 'error', headers,
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     })
     if (!res.ok) throw errorFrom(await readJson(res), res.status)
@@ -243,7 +243,7 @@ export function createGateway(options: GatewayOptions) {
             headers.set('x-gw-request-id', crypto.randomUUID())
           }
           if (typeof options.token === 'function') headers.set('authorization', `Bearer ${await getToken()}`)
-          return doFetch(input, { ...init, headers })
+          return doFetch(input, { ...init, headers, redirect: 'error' })
         },
       }
     },

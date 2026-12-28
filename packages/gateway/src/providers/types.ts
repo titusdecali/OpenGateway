@@ -46,6 +46,17 @@ export class ProviderError extends Error {
    * adapter cannot translate it. Nothing was sent, and another model may be able to serve it.
    */
   readonly unsupported: boolean
+  /** Controlled diagnostic text only. Never persist an upstream response body. */
+  get logSummary(): string {
+    if (this.unsupported) {
+      const field = ['tools', 'tool_choice', 'response_format'].find(f => this.detail.includes(`Not supported: ${f}.`))
+      return field ? `Unsupported request field: ${field}` : 'Unsupported request'
+    }
+    if (this.answered) return 'Unusable provider response'
+    if (this.status === 0) return 'Provider connection failed'
+    if (this.status === 429) return 'Provider rate limit (HTTP 429)'
+    return `Provider HTTP ${this.status}`
+  }
   constructor(readonly status: number, readonly detail: string, answered = false, unsupported = false) {
     super(`provider returned ${status || 'no response'}`)
     this.name = 'ProviderError'

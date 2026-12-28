@@ -210,9 +210,9 @@ onMounted(load)
       </section>
 
       <aside v-if="showFacts" class="facts">
-          <h2>{{ t('Who can create the first account?') }}</h2>
+          <h2>{{ t('Which code do I use?') }}</h2>
           <p v-if="state?.setupMode === 'local'">{{ t('This private trial uses the local setup key. Email recovery requires a sender.') }}</p>
-          <p v-else>{{ t('Use the email address set by the installer. The code goes only to that inbox and confirms you can receive password recovery emails.') }}</p>
+          <p v-else>{{ t('Use the code in the OpenGateway email titled “Verify the first administrator”. The earlier AgentMail code only verified your email service.') }}</p>
       </aside>
     </div>
   </GwShell>

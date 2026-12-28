@@ -1,17 +1,56 @@
-# Set up OpenGateway with AI
+# Choose an OpenGateway prompt
 
-| Where are you starting? | Copy this prompt | Where to paste it |
-| --- | --- | --- |
-| I need a gateway | [1 · Install OpenGateway](#1-install-opengateway) | Your coding agent in the OpenGateway repository |
-| I have a gateway URL | [2 · Connect my app](#2-connect-my-app) | Your coding agent in your app’s repository |
+Copy **one** code block. Enter passwords, verification codes and keys privately.
 
-**Doing both?** Run 1 first. Once the dashboard works, switch to your app project and run 2. Reuse the app key created in setup.
+| What do you want to do? | Which project to open in your coding agent |
+| --- | --- |
+| [First time · Install OpenGateway and connect my app](#install-opengateway-and-connect-my-app) | Your app’s project |
+| [Install OpenGateway only](#1-install-opengateway) | A new OpenGateway checkout |
+| [Connect an app to an existing OpenGateway installation](#2-connect-my-app) | The app that makes the AI calls |
+| [Update OpenGateway to a newer version](#3-update-opengateway) | Your existing OpenGateway deployment project |
 
-Use the copy button on **one code block**. Enter keys, passwords and codes privately. Your agent can help without seeing them.
+## Install OpenGateway and connect my app
+
+**Use this if your app makes AI calls and your team hasn’t installed OpenGateway yet.** This single prompt covers both tasks. Paste it into your app’s project.
+
+```text
+Set up OpenGateway and connect this app so I can see AI costs by
+feature, provider and actual model. Work from this app’s repository.
+
+Read README.md and SETUP_PROMPT.md from
+https://github.com/titusdecali/OpenGateway. Follow the installation
+and app integration prompts in that file in order. Skip the update
+prompt. Check for an existing OpenGateway deployment first. If one
+exists, reuse it and go straight to connecting this app.
+
+For a new installation, use a separate OpenGateway checkout. Help me
+choose a host and verify owner sign-in and password recovery. Keep
+secrets and codes out of chat and Git. Ask before creating accounts,
+spending money, changing DNS, deploying publicly or routing live traffic.
+
+Ask which email address I can open for my first administrator account.
+Wait for my answer. Do not infer it from Git, Cloudflare or the sender.
+After deployment, tell me the OpenGateway URL and the exact email I
+confirmed. Hand control to me and STOP until I confirm I am signed in.
+Do not request, read, enter or resend a setup code, inspect my inbox,
+fill my password, or call setup endpoints. If a code was requested
+already, tell me to check that address first. I complete signup myself.
+
+Once setup works, return to this app. Reuse the scoped app key if
+suitable. Map AI requests to meaningful feature names. Connect one
+compatible feature first and preserve its model and behavior. Test
+with simulated responses, then verify an approved request from the
+actual app in Calls and the spend breakdown. Report the OpenGateway
+URL, what was verified, any untracked costs and how to roll back.
+```
+
+---
 
 ## 1. Install OpenGateway
 
-Have access to your host and owner inbox. Keep credentials private. A provider key is needed for the AI test, which may cost money.
+**Use this if you only want to deploy OpenGateway.** It creates the dashboard and first admin account. Your app’s code stays unchanged.
+
+Choose an email you can open and have access to your host. Keep credentials private. A provider key is needed for the AI test, which may cost money.
 
 ```text
 Install OpenGateway and help me verify it. Work in the OpenGateway
@@ -28,8 +67,16 @@ service publicly, changing DNS or replacing existing resources.
 
 Keep credentials, setup codes and private files out of chat and Git.
 I handle sign-in, secret entry and inbox verification privately.
-Help me back up the master key. On Cloudflare explain that the guided
-install stores it in D1 and offer the separate secret option first.
+For guided Workers setup help me back up .env.opengateway-worker.json
+in a password manager separately from D1. Never display the contents.
+
+Ask which email address I can open for my first administrator account.
+Wait for my answer. Do not infer it from Git, Cloudflare or the sender.
+After deployment, tell me the OpenGateway URL and the exact email I
+confirmed. Hand control to me and STOP until I confirm I am signed in.
+Do not request, read, enter or resend a setup code, inspect my inbox,
+fill my password, or call setup endpoints. If a code was requested
+already, tell me to check that address first. I complete signup myself.
 
 Read docs/email.md. Prefer a free @agentmail.to address for a new
 small installation without a sender. No custom domain is required.
@@ -44,8 +91,9 @@ private host settings. If I already have a sender, reuse it. Use
 Cloudflare native email only if I choose my own sending domain.
 Keep all provisioning files private. Use Mailpit only for local trials.
 
-Verify GET /healthz returns 200 and {"ok":true}. Guide me to /admin
-and Send setup code. I enter the emailed code and password privately.
+Verify GET /healthz returns 200 and {"ok":true}. At the handoff,
+explain that I use Send setup code myself at /admin. The OpenGateway
+code proves I control my email. It differs from the AgentMail code.
 If a fresh install shows Sign in, stop and verify ownership. Keep my
 session open while I verify email sign-in in a private window. Explain
 how to change a forgotten password and set an alert for active members.
@@ -59,7 +107,7 @@ Help me add a provider, choose a priced model and name one feature.
 Review the monthly USD limit with me ($20 default, blank for no app
 limit). Get approval before sending the potentially paid wizard test.
 Confirm its result and the saved limit. Remind me to save the one-time
-app key, gateway address and model choice privately.
+app key, OpenGateway URL and model choice privately.
 
 Ask what thresholds and recipients I want in Alerts and limits.
 Test delivery does not create alert rules.
@@ -68,16 +116,24 @@ backup and update steps, and what I need for the app prompt.
 Do not change my app or route live traffic in this step.
 ```
 
-**Ready for prompt 2?** You can open the dashboard, the wizard test succeeded and you saved the key. If an admin already provided those settings, you can start directly below.
+---
 
 ## 2. Connect my app
 
-Open the project that **makes the AI requests**. Give the agent your gateway URL and access to the [integration guide](docs/integrating.md). If the agent cannot browse, provide a local checkout of OpenGateway. Set the app key privately in your server’s secret store.
+**Use this when OpenGateway is already running and you want to track this app’s AI calls.** If your team hasn’t installed OpenGateway, use the [all-in-one prompt](#install-opengateway-and-connect-my-app) instead.
+
+Open the project that makes the AI requests. Ask your admin for the **OpenGateway URL** and a scoped app key, or reuse the one you saved during setup. Store the key in your server’s secret manager.
+
+| Which URL? | Example |
+| --- | --- |
+| OpenGateway URL | `https://ai.example.com` |
+| Dashboard for signing in | `https://ai.example.com/admin` |
+| API base URL for your app | `https://ai.example.com/v1` |
 
 ```text
 Connect my app to OpenGateway so I can see AI spending by feature,
 provider and actual model. Work in this app's repository. Ask for
-the gateway URL if missing. Read docs/integrating.md and
+the OpenGateway URL if missing. Read docs/integrating.md and
 docs/compatibility.md in https://github.com/titusdecali/OpenGateway
 or its local checkout. Do not install a second gateway.
 
@@ -108,6 +164,11 @@ Calls and Overview → Spend by app and model for the same time window.
 Compare provider activity when available. Distinguish reported,
 estimated, incomplete and unknown costs. Flag unmeasured attempts.
 
+Before rollout compare the direct route and OpenGateway from the
+actual app backend, using the same model and request. Check regional
+availability, time to first token, total latency and errors. Keep
+the current route if the provider refuses the new request path.
+
 Extend verified changes to other compatible features in scope.
 If there is an internal admin area, offer a configurable admin-only
 link to /admin without credentials. Document the feature names,
@@ -118,3 +179,34 @@ Distinguish simulated tests, wizard tests and verified app traffic.
 **Done when** a request from the app appears under the intended feature and actual model. A successful wizard test alone only verifies the gateway’s connection to the provider.
 
 [Missing a call?](docs/integrating.md#if-the-first-call-fails) · [Read the cost breakdown](docs/costs.md) · [Production checks](docs/first-real-run.md)
+
+---
+
+## 3. Update OpenGateway
+
+**Use this when you already run OpenGateway and want a newer version.** Open the project that deploys OpenGateway. You don’t need to reconnect your apps.
+
+```text
+Update my existing OpenGateway installation in place. Read the
+upgrade section of docs/operating.md and CHANGELOG.md in
+https://github.com/titusdecali/OpenGateway.
+
+Identify my current deployment, version, host, database, custom
+configuration and automatic deployment triggers. Compare the running
+version with the latest stable release or reviewed upstream commit.
+If already current, report that and stop. Never run first-time setup,
+create another database or claim another owner account.
+
+Preserve the OpenGateway URL, database, master key, secrets, users,
+app keys, spend history, limits, email configuration and scheduled
+jobs. Keep credentials out of chat and Git. Confirm a recoverable
+backup and rollback plan. Review migrations and test the new version
+in isolation. Ask before deploying publicly or making paid calls.
+
+Update the same service. Verify /healthz, dashboard sign-in, existing
+apps and history, scheduled jobs and an approved app request. If the
+dashboard asks for a first owner, stop and check the database binding.
+Report the old and new versions, checks, any gaps and rollback steps.
+```
+
+[Manual update and rollback instructions](docs/operating.md#upgrade-an-existing-installation)

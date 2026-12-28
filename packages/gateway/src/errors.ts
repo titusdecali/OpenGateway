@@ -31,8 +31,10 @@ export function errorBody(e: GatewayError) {
   return { error: { code: e.code, message: e.message, fix: e.fix } }
 }
 
-// Prints the error name and message only. A database driver error can carry row values,
-// so the whole error object is never printed.
+// Driver and network error messages may contain inputs, headers or connection details.
 export function describeError(e: unknown): string {
-  return e instanceof Error ? `${e.name}: ${e.message}` : 'a value that is not an Error was thrown'
+  if (e instanceof TypeError) return 'TypeError'
+  if (e instanceof RangeError) return 'RangeError'
+  if (e instanceof SyntaxError) return 'SyntaxError'
+  return 'Internal error'
 }
