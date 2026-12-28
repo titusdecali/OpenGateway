@@ -1,8 +1,10 @@
 **/node_modules
 **/dist
 .git
-.env
-.env.*
+**/.env
+**/.env.*
+**/.wrangler
+**/.vercel
 !.env.example
 !deploy/.env.example
 **/*.db

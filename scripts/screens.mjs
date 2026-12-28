@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { webcrypto } from 'node:crypto'
+import { passwordHash } from './setup-admin.mjs'
 import { chromium } from 'playwright'
 
 const ROOT = resolve(import.meta.dirname, '..')
@@ -77,8 +78,8 @@ async function shoot(page, name, { phone = true } = {}) {
     await page.setViewportSize(DESKTOP)
   }
 }
-// Loopback-only SMTP sink for the real owner verification flow. Never forward mail.
-let ownerCode
+// Loopback-only SMTP sink for the local email configuration. Never forward mail.
+
 const sink = createServer(socket => {
   socket.setEncoding('utf8')
   socket.write('220 localhost ready\r\n')
@@ -90,7 +91,6 @@ const sink = createServer(socket => {
       buffer = buffer.slice(line.length + 2)
       if (body !== null) {
         if (line !== '.') { body += line; continue }
-        ownerCode = /code is ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(body.replaceAll('=', ''))?.[1]
         body = null
       } else if (line === 'DATA') {
         body = ''
@@ -106,8 +106,8 @@ sink.unref()
 async function gateway(db) {
   const env = { GW_DEV_FAKE_PROVIDER: '1', DATABASE_URL: `sqlite:${join(tmp, db)}`, GW_MASTER_KEY: masterKey, PORT: String(PORT) }
   Object.assign(env, { PUBLIC_URL: BASE, AGENTMAIL_API_KEY: '', RESEND_API_KEY: '', POSTMARK_SERVER_TOKEN: '', SES_REGION: '',
-    GW_OWNER_EMAIL: '', GW_LOCAL_SETUP_KEY: '', SMTP_URL: '', EMAIL_FROM: '' }, db === 'setup.db'
-    ? { GW_OWNER_EMAIL: OWNER.email, EMAIL_FROM: 'noreply@example.com', SMTP_URL: `smtp://127.0.0.1:${sink.address().port}` }
+    GW_OWNER_EMAIL: '', GW_OWNER_PASSWORD_HASH: '', GW_LOCAL_SETUP_KEY: '', SMTP_URL: '', EMAIL_FROM: '' }, db === 'setup.db'
+    ? { GW_OWNER_EMAIL: OWNER.email, GW_OWNER_PASSWORD_HASH: passwordHash(OWNER.password), EMAIL_FROM: 'noreply@example.com', SMTP_URL: `smtp://127.0.0.1:${sink.address().port}` }
     : { GW_LOCAL_SETUP_KEY: webcrypto.randomUUID() })
   const gw = start(['src/server.ts'], env)
   await waitFor(`${BASE}/healthz`).catch((e) => { console.error(gw.out.text); throw e })
@@ -121,81 +121,70 @@ if (ONLY === 'all' || ONLY === 'setup') {
   await ctx.addInitScript((t) => { localStorage.setItem('gw-theme', t) }, THEME)
   const page = await ctx.newPage()
   await page.goto(`${BASE}/`)
-  await shoot(page, 'setup-1-claim')
-  await page.getByLabel('Your name').fill(OWNER.name)
-  await page.getByLabel('First administrator email').fill(OWNER.email)
-  await page.getByRole('button', { name: 'Suggest a strong password' }).click()
-  await shoot(page, 'setup-1-claim-suggested')
-  await page.getByLabel('Password').fill(OWNER.password)
-  const request = page.waitForResponse(r => r.url().endsWith('/setup/email'))
-  await page.getByRole('button', { name: 'Send setup code' }).click()
-  if (!(await request).ok() || !ownerCode) throw new Error('Owner verification email did not arrive')
-  await page.getByText(/Check mira@example.com/).waitFor()
-  const second = await ctx.newPage()
-  await second.setViewportSize(PHONE)
-  await second.goto(`${BASE}/admin`)
-  await second.getByText(/Check m•••@e•••.com/).waitFor()
-  if (!await second.getByRole('button', { name: /Request again in/ }).isDisabled()) throw new Error('Resend must wait across tabs')
-  await second.close()
-  await page.getByLabel('Setup code').fill(ownerCode)
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await page.waitForTimeout(1000)
-  const recovery = page.getByText('Test recovery email and alerts', { exact: true })
-  await recovery.click()
-  await page.getByRole('button', { name: 'Send a test email' }).waitFor()
-  await shoot(page, 'setup-email')
-  await recovery.click()
-  await shoot(page, 'setup-2-key')
-  await page.getByRole('combobox').first().click()
-  await page.getByRole('option', { name: /Fake provider/ }).click()
-  await page.getByLabel(/^Fake provider.* key$/).fill('fake-key-0000')
-  await shoot(page, 'setup-2-key-filled')
-  await page.getByRole('button', { name: /Save key/ }).click()
-  await page.waitForTimeout(2500)
-  await shoot(page, 'setup-3-models')
-  await page.locator('label.choice', { hasText: 'Choose models' }).click()
-  await page.waitForTimeout(800)
-  await shoot(page, 'setup-3-models-choose')
-  await page.locator('label.choice', { hasText: 'Allow all models' }).click()
-  await page.waitForTimeout(1500)
-  await shoot(page, 'setup-4-app')
-  // A failed limit save must stop before issuing a key or running the test.
-  await page.route('**/admin/api/alert-rules', route => route.fulfill({
-    status: 503, json: { error: { code: 'internal_error', message: 'Unable to save', fix: 'Retry' } },
-  }), { times: 1 })
-  await page.getByRole('button', { name: /Create app/ }).click()
-  await page.getByText('Retry spending limit').waitFor()
-  const tokens = await page.request.get(BASE + '/admin/api/tokens')
-  if ((await tokens.json()).items.length) throw new Error('Key issued before limit saved')
-  // Simulate a committed save whose response is lost. A new amount must be reviewed.
-  await page.route('**/admin/api/alert-rules', async route => {
-    if (route.request().method() !== 'POST') return route.continue()
-    const response = await route.fetch()
-    if (!response.ok()) throw new Error('Expected the spending limit to persist')
-    await route.fulfill({ status: 503, json: { error: { code: 'internal_error', message: 'Lost response', fix: 'Retry' } } })
-  })
-  await page.getByText('Retry spending limit').click()
-  await page.getByText(/Lost response/).waitFor()
-  await page.unroute('**/admin/api/alert-rules')
-  await page.getByLabel('Monthly spending limit for this app').fill('5')
-  await page.getByText('Retry spending limit').click()
-  await page.getByText('Review your spending limit.', { exact: true }).waitFor()
-  const beforeReview = await page.request.get(BASE + '/admin/api/tokens')
-  if ((await beforeReview.json()).items.length) throw new Error('Key issued with unexpected limit')
-  await page.getByRole('button', { name: /Create app/ }).click()
-  await page.getByTestId('new-token').waitFor()
-  await page.waitForLoadState('networkidle')
-  // Keep even the temporary demo key out of documentation.
-  await page.getByTestId('new-token').evaluate(el => { el.textContent = 'gw_••••••••••••••••••••••••' })
-  await shoot(page, 'setup-4-app-key')
-  await shoot(page, 'setup-5-done')
-  await page.getByText('Example code for your developer').click()
-  await page.waitForTimeout(300)
-  await shoot(page, 'setup-5-done-code', { phone: false })
-  // Sign out, then the sign-in page.
-  await ctx.clearCookies()
-  await page.goto(`${BASE}/admin/signin`)
   await shoot(page, 'signin')
+  await page.getByLabel('Email', { exact: true }).fill(OWNER.email)
+  await page.getByLabel('Password', { exact: true }).fill(OWNER.password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.waitForURL('**/admin/overview')
+  await shoot(page, 'empty')
+  await page.getByRole('link', { name: 'Connect an app', exact: true }).click()
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const create = async app => {
+    await page.getByLabel('App name').fill(app)
+    const request = page.waitForResponse(r => r.url().endsWith('/report-keys') && r.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Create reporting key' }).click()
+    const { key } = await (await request).json()
+    if (!key || (await page.locator('body').innerText()).includes(key)) throw Error('Missing or exposed reporting key')
+    await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+    const prompt = await page.evaluate(() => navigator.clipboard.readText())
+    if (!prompt.includes(BASE) || !prompt.includes(app) || prompt.includes(key)) throw Error('Unsafe or incomplete prompt')
+    await page.getByRole('button', { name: 'I saved the key' }).click()
+    return key
+  }
+  const key = await create('support')
+  const other = await create('editor')
+  const rows = [
+    ['chat.reply', 'openrouter', 'anthropic/claude-sonnet-4.5', 0.052],
+    ['ticket.summary', 'zenmux', 'openai/gpt-4.1', 0.008],
+    ['draft.review', 'google', 'gemini-2.5-pro', 0.024],
+    ['chat.reply', 'openrouter', 'anthropic/claude-sonnet-4.5', 0.039],
+    ['ticket.tags', 'openai', 'gpt-4.1-mini', 0.001],
+  ]
+  for (let i = 0; i < 150; i++) {
+    const [feature, provider, model, cost] = rows[i % rows.length]
+    const time = Date.now() - (i < 7 ? 1 + i * 3 : i * 270 + (i % 4) * 170) * 60000
+    const send = () => fetch(BASE + '/v1/usage', {
+      method: 'POST', headers: { authorization: 'Bearer ' + (provider === 'google' ? other : key), 'content-type': 'application/json' },
+      body: JSON.stringify({ feature, provider, model, status: 'ok', input_tokens: 1840 + i * 13, cached_tokens: 420,
+        output_tokens: 360 + i, latency_ms: 840 + i * 83, request_id: 'sample-call-' + i, time,
+        ...(provider === 'google' ? { estimated_cost_usd: cost } : { cost_usd: cost }) }),
+    })
+    if ((await send()).status !== 201 || (!i && (await send()).status !== 200)) throw Error('Report failed')
+  }
+  await page.reload()
+  await page.getByText('View calls').first().waitFor()
+  await shoot(page, 'apps')
+  await page.goto(BASE + '/admin/logs')
+  await page.locator('.provider .provider-icon:visible').first().waitFor()
+  await page.locator('.provider:visible').filter({ hasText: 'ZenMux' }).first().waitFor()
+  await page.screenshot({ path: join(OUT, 'calls.jpg'), quality: 92 })
+  await shoot(page, 'calls')
+  await page.goto(BASE + '/admin/overview')
+  await page.locator('.breakdown button.line').first().waitFor()
+  await shoot(page, 'reporting')
+  await page.locator('.breakdown button.line').first().click()
+  const filtered = page.waitForResponse(r => r.url().includes('/api/logs?') && new URL(r.url()).searchParams.get('provider') === 'openrouter')
+  await page.locator('.breakdown a').first().click()
+  await page.waitForURL('**/admin/logs?**')
+  const { rows: selected } = await (await filtered).json()
+  if (!selected.length || selected.some(r => r.provider !== 'openrouter' || r.namespace !== 'support.chat.reply')) throw Error('Wrong report filters')
+  const providers = page.locator('.gw-table .provider:visible')
+  await providers.first().waitFor()
+  if ((await providers.allTextContents()).some(label => !label.includes('OpenRouter'))) throw Error('Wrong provider in drill-down')
+  await page.goto(BASE + '/admin/apps')
+  await page.getByRole('button', { name: 'Revoke', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Confirm revoke' }).click()
+  await page.getByText('View calls').nth(1).waitFor({ state: 'detached' })
   await ctx.close()
   await stop(gw)
 }

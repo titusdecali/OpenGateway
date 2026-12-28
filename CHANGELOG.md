@@ -8,7 +8,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - New guided Cloudflare installations keep the master key in a Worker secret. Existing installations must preserve their original master key.
 - New call logs use controlled provider error summaries. Authenticated API fetches refuse redirects and API responses disable caching. Configure the final HTTPS URL directly.
-- The first administrator confirms the configured email before requesting a setup code. The signup page shows a masked reminder and shares the resend timer across tabs.
+- The trusted installer creates the first administrator with an email and password. Existing accounts keep their passwords. Unfinished installations need the host settings from `pnpm setup:admin`.
+- Apps can now report usage in the background with a write-only key. OpenGateway shows the app, feature, provider, model, token counts and actual or estimated charges. Direct reports count toward alerts and are excluded from routing limits.
+- Added a reusable reporting skill and a server-side delivery helper for new AI calls.
 - Separate prompts cover first-time setup, installation only, connecting an app and updating OpenGateway.
 
 Tested with a local fake provider. No real model has written a report yet.

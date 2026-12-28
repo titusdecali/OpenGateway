@@ -227,3 +227,11 @@ An app can already make AI calls before OpenGateway is installed. Lead with one 
 The person receiving the first admin code chooses their email. Agents must confirm it and hand off before signup. A masked hint and a shared resend timer replace ambiguous inbox directions without publishing the full address. The OpenGateway team receives no built-in telemetry. Providers still process requests, so scope privacy claims accordingly.
 
 Separate new guided Worker master keys from D1. Keep existing deployments compatible because changing a key without migration loses access to encrypted data. Refuse automatic redirects on credential-bearing requests and prevent API response caching. Raw upstream failures could carry private data, so retain fixed summaries instead of redacting arbitrary provider text. Reconsider only for an explicitly reviewed diagnostic format.
+
+## Reporting is the default
+
+An app that already calls AI can preserve its provider endpoint, credentials, streaming and failure behavior by sending a small report after each attempt. One write-only key scopes reports to one app. Reusing the same event ID across delivery retries and key rotation prevents double counting while the record is retained. Record missing costs and counts separately from measured zero. Label the service contacted independently of the model publisher. A reusable project skill covers newly added calls.
+
+App reports can be lost or inaccurate. They contribute to alerts and analytics, never to routed cap enforcement. Keep routing available for existing clients and centralized controls. Revisit delivery guarantees if reconciliation shows material gaps. Keep provider-specific pricing estimates distinct from actual charges.
+
+The trusted installer now creates the first administrator. It accepts a password privately and supplies only a salted verifier to the host. This replaces the public email claim flow, avoids agent-requested setup codes and permits password-only deployments. The operator must check their address and enable a sender for recovery. Never replace existing accounts on upgrade.

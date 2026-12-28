@@ -1,6 +1,6 @@
 # Deploy on Vercel
 
-For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+For a new installation, run `pnpm setup:admin` privately at the repository root. Set `GW_OWNER_EMAIL` and `GW_OWNER_PASSWORD_HASH` from `.env.opengateway-admin` as host secrets. [Add email](../email.md) for recovery and spending alerts.
 
 Vercel runs the gateway as a function that starts when a request comes. It keeps no files and runs no timer, so you need Postgres outside Vercel and Vercel Cron for jobs.
 
@@ -23,6 +23,8 @@ Vercel runs the gateway as a function that starts when a request comes. It keeps
    ```
    vercel env add DATABASE_URL
    vercel env add GW_MASTER_KEY
+   vercel env add GW_OWNER_EMAIL
+   vercel env add GW_OWNER_PASSWORD_HASH
    vercel env add PUBLIC_URL
    vercel env add CRON_SECRET
    ```
@@ -49,7 +51,7 @@ In the Vercel project's environment variables. Do not put them in `vercel.json`.
 curl https://your-project.vercel.app/healthz
 ```
 
-Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
+Expected `{"ok":true}`. Open `/admin` and sign in with your admin email and password. [Test recovery](../email.md#verify-it-works) if you enabled email.
 
 Call the jobs by hand:
 

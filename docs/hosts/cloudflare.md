@@ -14,16 +14,17 @@ pnpm exec wrangler login
 pnpm setup:cloudflare
 ```
 
-Check the account printed by Wrangler. With multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` to the intended account first. Ask the first administrator which email they can access. Use the confirmed address and choose how to send email.
+Check the account printed by Wrangler. With multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` to the intended account first. Run the installer yourself in a private terminal. Enter your own admin email and a unique password twice. Password input is hidden. The Worker receives a salted hash. Save your password in a password manager. Then choose how to send email.
 
 1. **AgentMail, no domain required** — Approve creation of a free sender and type the six-digit verification code in your terminal. The helper saves credentials privately in `.env.agentmail.json` and uploads them as Worker secrets when you approve deployment. [Limits, existing accounts and resuming setup](../email.md#free-sender-without-a-domain).
 2. **Cloudflare, your domain** — Pick an enabled domain or a subdomain you control. The helper proposes `noreply@` on that domain and asks before adding DNS records or requesting verification. On Workers Free, verify each destination before inviting people. [Cloudflare requirements](https://developers.cloudflare.com/email-service/get-started/send-emails/).
+3. **Skip email** — You can still sign in. Password recovery, invitations and email alerts require a sender. Connect one later in **Settings → Email**.
 
 Confirm the database creation and deployment prompts.
 
 Back up `.wrangler/opengateway.json` and keep the private `.env.opengateway-worker.json` in a password manager separate from D1 backups. The installer generates the master key locally and uploads it as a Worker secret. It refuses to start without that key. Once backed up and deployed, remove the local secret files from shared machines. Use `pnpm deploy:cloudflare` for updates. Existing installations must keep their original master key.
 
-**Hand off to the first administrator.** Tell them the OpenGateway URL and the exact address they chose. The person opens `/admin`, requests the code once and checks that address for **[OpenGateway] Verify the first administrator**. The AI agent must pause before signup. [Verify recovery and configure alerts](../email.md#verify-it-works).
+**Sign in.** Open the deployed OpenGateway URL with `/admin` at the end. Use the email and password you chose in the installer. The AgentMail code only verifies the sender. [Test recovery and configure alerts](../email.md#verify-it-works) if you enabled email.
 
 If Wrangler cannot manage sending or destinations, use Cloudflare’s dashboard or [another email provider](../email.md). If D1 already exists, keep its ID and finish manually. Never run fresh provisioning to repair an existing Worker.
 
@@ -37,7 +38,7 @@ If Wrangler cannot manage sending or destinations, use Cloudflare’s dashboard 
   pnpm install
   ```
 
-- An email address the first administrator can open and [one email sender](../email.md).
+- Your admin email address. For recovery and spending alerts, choose [one sender](../email.md).
 
 You do not need to install Wrangler. The commands below run it with `npx`.
 
@@ -82,7 +83,7 @@ All commands run from the repository root, where `wrangler.jsonc` is.
 
 5. Optional: set the public address. The gateway saves the address you open it at by itself, and the Settings page can change it, so most people skip this step. This is the address people will type. If you do not know it yet, deploy once with the step 7 command, read the `workers.dev` address it prints, then come back. In `wrangler.jsonc`, remove the `//` in front of `"PUBLIC_URL"` and put your address there. Sign-in links and alert emails use it.
 
-6. Set up [email](#email) before signup.
+6. Run `pnpm setup:admin` privately and add `GW_OWNER_EMAIL` and `GW_OWNER_PASSWORD_HASH` from `.env.opengateway-admin` to your Worker secrets. Configure [email](#email) for recovery and alerts.
 
 7. Deploy.
 
@@ -96,7 +97,7 @@ All commands run from the repository root, where `wrangler.jsonc` is.
 
 For [AgentMail](../email.md#free-sender-without-a-domain), set the three secrets on the Worker. No native email binding is needed.
 
-For other senders, set `GW_OWNER_EMAIL` and `EMAIL_FROM` in your private Worker configuration. For Cloudflare delivery, enable a sending domain under **Email Service → Email Sending** and add the following top-level binding.
+For other senders, set `EMAIL_FROM` in your private Worker configuration. For Cloudflare delivery, enable a sending domain under **Email Service → Email Sending** and add the following top-level binding.
 
 ```json
 "send_email": [{ "name": "EMAIL" }]
@@ -120,7 +121,7 @@ Use your deployed Worker address in this check.
 curl https://gateway.example.com/healthz
 ```
 
-Expect `{"ok":true}`. Then [verify owner email and sign-in](../email.md#verify-it-works).
+Expect `{"ok":true}`. Then sign in at `/admin` and [test recovery](../email.md#verify-it-works) if you enabled email.
 
 Check the schedule. In the Cloudflare dashboard, open the Worker and look at its Logs. Each minute shows one run of the trigger. A job that fails is logged as `gateway: job <name> failed`.
 
@@ -129,7 +130,8 @@ Check the schedule. In the Cloudflare dashboard, open the Worker and look at its
 Wrangler can run the Worker and a local copy of D1 with no account:
 
 ```
-npx wrangler@4 dev --local --var GW_MASTER_KEY:$(openssl rand -base64 32) --var PUBLIC_URL:http://localhost:8787
+pnpm setup:admin
+npx wrangler@4 dev --local --env-file .env.opengateway-admin --var GW_MASTER_KEY:$(openssl rand -base64 32) --var PUBLIC_URL:http://localhost:8787
 ```
 
 Then use `http://localhost:8787` in place of the Worker address above. To run the jobs once, open `http://localhost:8787/cdn-cgi/local/scheduled`.
@@ -157,8 +159,8 @@ The automated tests run the whole gateway test suite once more on a fake D1 (`TE
 
 ## Limits
 
-- No SMTP. Use Resend, Postmark, or SES.
-- D1 binds at most 100 values in one statement. The gateway keeps its inserts and `IN (...)` lists under that. One known gap: the Overview page's table of agents by owner binds up to 100 owner ids plus the filter values. With D1 and more than about 90 owners, that table can fail. The rest of the dashboard is not affected.
+- No SMTP. Use AgentMail, Cloudflare Email, Resend, Postmark or SES.
+- D1 binds at most 100 values in one statement. The gateway keeps its inserts and `IN (...)` lists under that.
 - D1 has no interactive transactions. The gateway does not need them, except when an admin turns off or demotes a user. That change is one guarded statement, so it stays safe. The clean-up of that user's sessions runs after it.
 - Rotating the master key (`rotate-master-key`) runs from Node against `DATABASE_URL`, and it cannot reach D1. To change the master key on Workers today, you would need to export the data. This is not supported yet.
 - Cloudflare limits how many queries and how much CPU time one Worker request may use, and how large a D1 database may be. The limits depend on your plan. See https://developers.cloudflare.com/workers/platform/limits/ and https://developers.cloudflare.com/d1/platform/limits/. The catalog sync groups its score updates, but it still makes one update for each model whose price changed. A very large catalog on the free plan may not finish in one run.

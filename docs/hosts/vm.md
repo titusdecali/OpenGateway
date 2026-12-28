@@ -1,6 +1,6 @@
 # Run on a plain VM (Compose behind Caddy)
 
-For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+Use the [Docker instructions](docker.md) to create your first administrator and set up email.
 
 Use this for one Linux VM that you control, with a domain name. Caddy gets the HTTPS certificate and passes requests to the gateway.
 
@@ -45,7 +45,7 @@ In `deploy/.env` on the VM. Set the file mode so only your user can read it: `ch
 curl https://gateway.example.com/healthz
 ```
 
-Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
+Expected `{"ok":true}`. Open `/admin` and sign in with your admin email and password. [Test recovery](../email.md#verify-it-works) if you enabled email.
 
 ## Not run here
 

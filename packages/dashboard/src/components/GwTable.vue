@@ -139,7 +139,7 @@ function onRetry() {
               <slot :name="`cell-${c.key}`" :row="row" :value="field(row, c.key)">
                 <span :class="{ dash: text(row, c) === DASH }">{{ text(row, c) }}</span>
               </slot>
-              <span v-if="ci === 0" class="phone-sub"><span v-for="(part, pi) in subLine(row)" :key="pi" class="pair">{{ part }}</span></span>
+              <span v-if="ci === 0" class="phone-sub"><slot name="phone-sub" :row="row"><span v-for="(part, pi) in subLine(row)" :key="pi" class="pair">{{ part }}</span></slot></span>
             </td>
           </tr>
         </tbody>

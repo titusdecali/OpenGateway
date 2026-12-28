@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api } from '../../api'
+import GwProvider from '../../components/GwProvider.vue'
 import { count, money } from '../../format'
 import { t } from '../../i18n'
 import { appLabel, RULES_NAMESPACE } from '../../reports'
@@ -17,9 +18,17 @@ interface Line {
   input: number
   output: number
   cached: number
+  missingInput: number
+  missingOutput: number
+  missingCached: number
 }
 const props = defineProps<{ query: Record<string, string>; total: number }>()
 const rows = ref<Line[]>([])
+const incompleteTokens = computed(() => rows.value.some(r => r.missingInput || r.missingOutput || r.missingCached))
+function tokenTotal(n: number, missing: number, calls: number) {
+  if (!missing) return count(n)
+  return missing >= calls ? '—' : `≥${count(n)}`
+}
 const more = ref(false)
 const busy = ref(false)
 const failed = ref(false)
@@ -53,25 +62,25 @@ function link(r: Line) {
 </script>
 
 <template>
-  <section class="card breakdown" :aria-label="t('Spend by app and model')" :aria-busy="busy">
+  <section class="card breakdown" :aria-label="t('Spend by feature, provider and model')" :aria-busy="busy">
     <header class="card-head">
-      <h2 class="card-title">{{ t('Spend by app and model') }}</h2>
+      <h2 class="card-title">{{ t('Spend by feature, provider and model') }}</h2>
       <span class="muted">{{ t('USD · Highest spend first') }}</span>
     </header>
     <p v-if="failed" role="alert">{{ t('Could not load spending details.') }} <button class="card-link" @click="load(offset)">{{ t('Retry') }}</button></p>
     <p v-else-if="!rows.length" class="muted">{{ busy ? t('Loading…') : t('No usage recorded for these filters.') }}</p>
     <template v-else>
       <div class="line labels kicker" aria-hidden="true">
-        <span>{{ t('App') }}</span><span>{{ t('Model / provider') }}</span><span>{{ t('Calls') }}</span>
+        <span>{{ t('App / feature') }}</span><span>{{ t('Model / provider') }}</span><span>{{ t('Calls') }}</span>
         <span>{{ t('Input tokens') }}</span><span>{{ t('Output tokens') }}</span><span>{{ t('Spend') }}</span><span />
       </div>
       <div v-for="r in rows" :key="key(r)" class="entry">
         <button type="button" class="line" :aria-expanded="expanded === key(r)" @click="expanded = expanded === key(r) ? '' : key(r)">
           <span class="app">{{ r.namespace === RULES_NAMESPACE ? t('Rule checks') : r.namespace ? appLabel(r.namespace) : t('No app') }}</span>
-          <span class="model">{{ r.model || t('No model recorded') }}<small>{{ r.provider }}</small></span>
+          <span class="model">{{ r.model || t('No model recorded') }}<small v-if="r.provider"><GwProvider :provider="r.provider" /></small></span>
           <span class="num metric"><small>{{ t('Calls') }}</small>{{ count(r.calls) }}</span>
-          <span class="num metric"><small>{{ t('Input tokens') }}</small>{{ count(r.input) }}</span>
-          <span class="num metric"><small>{{ t('Output tokens') }}</small>{{ count(r.output) }}</span>
+          <span class="num metric"><small>{{ t('Input tokens') }}</small>{{ tokenTotal(r.input, r.missingInput, r.calls) }}</span>
+          <span class="num metric"><small>{{ t('Output tokens') }}</small>{{ tokenTotal(r.output, r.missingOutput, r.calls) }}</span>
           <span class="num amount">{{ r.unknown && r.unknown === r.calls && r.spend === 0 ? '—' : money(r.spend) }}<small v-if="r.unknown">{{ t('Incomplete') }}</small>
             <small v-else-if="total > 0">{{ (100 * r.spend / total).toFixed(1) }}%</small></span>
           <span class="toggle" aria-hidden="true">{{ expanded === key(r) ? '−' : '+' }}</span>
@@ -79,17 +88,18 @@ function link(r: Line) {
         <div v-if="expanded === key(r)" class="detail">
           <dl>
             <div><dt>{{ t('Recorded spend') }}</dt><dd>{{ r.unknown && r.unknown === r.calls && r.spend === 0 ? '—' : precise.format(r.spend) }}</dd></div>
-            <div><dt>{{ t('Provider reported') }}</dt><dd>{{ precise.format(r.reported) }}</dd></div>
-            <div><dt>{{ t('Estimated from prices') }}</dt><dd>{{ precise.format(r.estimated) }}</dd></div>
+            <div><dt>{{ t('Reported cost') }}</dt><dd>{{ precise.format(r.reported) }}</dd></div>
+            <div><dt>{{ t('Estimated cost') }}</dt><dd>{{ precise.format(r.estimated) }}</dd></div>
             <div><dt>{{ t('Average per call') }}</dt><dd>{{ r.unknown || !r.calls ? '—' : money(r.spend / r.calls) }}</dd></div>
-            <div><dt>{{ t('Cached input tokens') }}</dt><dd>{{ count(r.cached) }}</dd></div>
+            <div><dt>{{ t('Cached input tokens') }}</dt><dd>{{ tokenTotal(r.cached, r.missingCached, r.calls) }}</dd></div>
           </dl>
           <p v-if="r.unknown">{{ t('Cost unavailable for {n} calls. Actual charges may be higher.', { n: count(r.unknown) }) }}</p>
           <RouterLink v-if="r.namespace && r.model && r.provider" class="card-link" :to="link(r)">{{ t('View these calls') }}</RouterLink>
         </div>
       </div>
+      <p v-if="incompleteTokens" class="muted">{{ t('For token counts, — means unavailable and ≥ means some calls omitted this count.') }}</p>
       <footer>
-        <span class="muted">{{ t('Expand a row for cost sources and individual calls. Blocked requests are excluded from call counts.') }}</span>
+        <span class="muted">{{ t('Expand a row for cost sources and individual calls.') }}</span>
         <div v-if="offset || more" class="pager">
           <button class="card-link" :disabled="busy || !offset" @click="load(Math.max(0, offset - 6))">{{ t('Previous') }}</button>
           <span aria-live="polite">{{ offset + 1 }}–{{ offset + rows.length }}</span>

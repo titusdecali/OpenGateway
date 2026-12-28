@@ -28,6 +28,13 @@ export function money(usd: number | null | undefined): string {
   return `${sign}$${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
+/** A single provider attempt can cost a fraction of a cent. Keep precision for reconciliation. */
+export function callMoney(usd: number): string {
+  if (!Number.isFinite(usd)) return DASH
+  if (usd > 0 && usd < 1e-10) return '<$0.0000000001'
+  return '$' + usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 10 })
+}
+
 /** A price per million tokens, as the catalog stores it: $1.25 / 1M. */
 export function perMillion(usd: number | null | undefined): string {
   if (usd === null || usd === undefined || !Number.isFinite(usd)) return DASH

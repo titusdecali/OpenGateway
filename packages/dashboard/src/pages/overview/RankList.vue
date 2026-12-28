@@ -13,7 +13,7 @@ import { t } from '../../i18n'
 // row gets `.lead` on its thick bar. A list of apps can be chosen from: each row's square is its
 // colour in the chart by app, and the chosen row is the one that chart draws thicker.
 export interface RankRow {
-  key: string; label: string; spend: number; calls: number
+  key: string; label: string; spend: number; calls: number; unknown?: number
   /** Its colour in the chart, as a CSS value. */ colour?: string
   /** A second line under the name, such as "Ana's automated app". */ sub?: string
 }
@@ -30,7 +30,7 @@ const props = withDefaults(defineProps<{
   /** Set for the namespace list: the row drawn in the chart's hue. */
   selected?: string | null
   selectable?: boolean
-  /** Set for the model list: each row starts with its provider's mark. */
+  /** Set for the provider list: each row starts with its provider's mark. */
   icons?: boolean
   /** This card's index mark (".03", ".04", ".05"), placed inline after "All N" so it never floats
    * over that control (BUILD.md's fix to A/mockup.html §8). */
@@ -54,7 +54,9 @@ function share(r: RankRow, by: 'spend' | 'calls', of: number): string {
 }
 
 function mainFigure(r: RankRow): string {
-  return props.by === 'spend' ? money(r.spend) : count(r.calls)
+  if (props.by !== 'spend') return count(r.calls)
+  if (!r.unknown) return money(r.spend)
+  return r.unknown === r.calls && r.spend === 0 ? t('Unknown') : t('{cost} (partial)', { cost: money(r.spend) })
 }
 
 function otherFigure(r: RankRow): string {
@@ -93,7 +95,7 @@ function onToggle() {
           class="item"
           :class="{ chosen: selectable && r.key === selected }"
           :aria-pressed="selectable ? r.key === selected : undefined"
-          :title="selectable ? t('Make {name} the thick line in the chart by app', { name: r.label }) : undefined"
+          :title="selectable ? t('Highlight {name} in the chart by feature', { name: r.label }) : undefined"
           @click="onRow(r)"
         >
           <span class="name">

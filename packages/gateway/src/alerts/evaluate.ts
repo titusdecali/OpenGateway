@@ -50,17 +50,17 @@ async function evaluateRule(deps: AlertDeps, from: string | null, rule: AlertRul
   // Each entry is a concrete scope value and its number for this window.
   const checks: { scopeValue: string | null; value: number }[] = []
   if (rule.scope_type === 'all') {
-    checks.push({ scopeValue: null, value: await measure(db, { type: 'all', value: null }, rule.metric, ws, end) })
+    checks.push({ scopeValue: null, value: await measure(db, { type: 'all', value: null }, rule.metric, ws, end, rule.kind === 'cap') })
   } else if (rule.scope_value === null) {
     return // A rule that needs a value and has none cannot be measured.
   } else if (rule.scope_value !== '*') {
     const value = rule.scope_type === 'owner'
-      ? await measureOwner(db, rule.scope_value, rule.metric, ws, end)
-      : await measure(db, { type: rule.scope_type, value: rule.scope_value }, rule.metric, ws, end)
+      ? await measureOwner(db, rule.scope_value, rule.metric, ws, end, rule.kind === 'cap')
+      : await measure(db, { type: rule.scope_type, value: rule.scope_value }, rule.metric, ws, end, rule.kind === 'cap')
     checks.push({ scopeValue: rule.scope_value, value })
   } else {
     // '*' means each value on its own. The namespace is the exact name here, not a prefix.
-    const each = await measureEach(db, rule.scope_type, rule.metric, ws, end)
+    const each = await measureEach(db, rule.scope_type, rule.metric, ws, end, rule.kind === 'cap')
     const seen = new Set<string>()
     // Sorted, so the same ten values get their own email on every run.
     for (const [value, n] of [...each].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
@@ -251,8 +251,8 @@ async function notify(c: Ctx, kind: 'breach' | 'recovery', restore: number | nul
     const facts: AlertFacts = {
       kind, ruleKind: rule.kind, ruleId: rule.id, ruleName: rule.name, metric: rule.metric, window: rule.time_window, value: c.value, threshold: rule.threshold,
       scopeType: rule.scope_type, scopeValue: c.scopeValue, windowStart: c.ws, now: c.windowEnded ? end : now, windowEnded: c.windowEnded,
-      topNamespaces: await topBy(db, scope, 'namespace', c.ws, end, TOP_COUNT, rule.metric),
-      topActors: await topBy(db, scope, 'actor_id', c.ws, end, TOP_COUNT, rule.metric),
+      topNamespaces: await topBy(db, scope, 'namespace', c.ws, end, TOP_COUNT, rule.metric, rule.kind === 'cap'),
+      topActors: await topBy(db, scope, 'actor_id', c.ws, end, TOP_COUNT, rule.metric, rule.kind === 'cap'),
     }
     const msg = alertEmail(facts, deps.publicUrl, plan.to)
     try {

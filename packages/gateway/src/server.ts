@@ -3,7 +3,7 @@ import { serve } from '@hono/node-server'
 import { SOURCES } from './catalog/sources'
 import { parseOpenRouterModels } from './catalog/sources/openrouter'
 import { getJson, type CatalogSource } from './catalog/sources/types'
-import { ensureInstance } from './instance'
+import { ensureFirstAdmin, ensureInstance } from './instance'
 import { createApp } from './app'
 import { dashboardFromDir, pickSender } from './boot'
 import { FAKE_PROVIDER_PORT, readConfig } from './config'
@@ -65,7 +65,7 @@ if (applied > 0) console.log(`Applied ${applied} database migration(s).`)
 // Every deferred promise is tracked, so a stop can wait for it.
 const work = new DeferredWork()
 const deps: Deps = {
-  ownerEmail: process.env.GW_OWNER_EMAIL, localSetupKey: process.env.GW_LOCAL_SETUP_KEY,
+  localSetupKey: process.env.GW_LOCAL_SETUP_KEY,
   db,
   masterKey,
   fetch: globalThis.fetch,
@@ -86,6 +86,7 @@ const deps: Deps = {
 Object.assign(deps, await deps.site!.get(deps))
 
 await ensureInstance(db, Date.now())
+await ensureFirstAdmin(db, Date.now(), process.env)
 // The built dashboard. The folder is missing until `pnpm --filter @ai-gateway/dashboard build` has run.
 // The path works from the source (src/server.ts) and from the bundle (dist/server.js): both sit one
 // folder below packages/gateway, so the dashboard is two folders up from either. The Docker image keeps this layout.

@@ -77,6 +77,7 @@ export interface CatalogModelRow {
 export interface RequestIdRow { token_id: string; request_id: string; time: number }
 
 export interface CallLogRow {
+  token_missing?: number  // Bits for omitted input (1), output (2), cached (4) counts.
   id: string; time: number; latency_ms: number; status: CallStatus
   request_id: string | null; namespace: string | null; tier: string | null; purpose: string | null
   actor_type: ActorType | null; actor_id: string | null; owner_id: string | null; token_id: string | null
@@ -147,7 +148,8 @@ export interface DB {
   gateway_tokens: TokenRow
   catalog_models: CatalogModelRow
   request_ids: RequestIdRow
-  call_logs: CallLogRow
+  report_keys: { id: string; app: string; digest: string; owner: string; created_at: number }
+  call_logs: CallLogRow & { report_hash: string | null }
   tier_settings: TierSettingRow
   settings: SettingRow
   alert_rules: AlertRuleRow

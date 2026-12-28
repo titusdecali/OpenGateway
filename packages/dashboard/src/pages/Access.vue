@@ -21,7 +21,7 @@ const route = useRoute()
 const router = useRouter()
 const role = computed(() => session.state?.user?.role ?? 'viewer')
 const userId = computed(() => session.state?.user?.id ?? '')
-const tabs = computed(() => accessTabsFor(role.value).filter((tb) => tb.id !== 'keys'))
+const tabs = computed(() => accessTabsFor(role.value).filter((tb) => tb.id !== 'keys' && (session.state?.routingEnabled !== false || role.value !== 'admin' || tb.id === 'people')))
 const tab = computed(() => pickTab(tabs.value, route.query.tab))
 
 // A role with no tab here (a viewer) gets told who can help, the way Alerts.vue already names admins.
@@ -49,7 +49,7 @@ function onTab(id: string) {
         <div>
           <div class="kicker">OpenGateway · {{ t('Set up') }}</div>
           <h1 class="page-title">{{ t('Access') }}</h1>
-          <p class="sub">{{ t('Who and what can use this gateway.') }}</p>
+          <p class="sub">{{ t('Manage access to OpenGateway.') }}</p>
         </div>
       </header>
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { useFloating } from '../floating'
+import GwProviderIcon from './GwProviderIcon.vue'
 import { t } from '../i18n'
 
 // The dropdown for every choice in the dashboard. No native <select> anywhere.
@@ -11,7 +12,7 @@ import { t } from '../i18n'
 //     <GwSelect :id="id" v-model="provider" :options="options" :aria-describedby="describedBy" />
 //   </GwField>
 
-export interface GwOption { value: string; label: string; hint?: string; disabled?: boolean }
+export interface GwOption { value: string; label: string; provider?: string; hint?: string; disabled?: boolean }
 
 const props = withDefaults(defineProps<{
   modelValue: string | null
@@ -160,6 +161,7 @@ onBeforeUnmount(hide)
       @click="onToggle"
       @keydown="onKeydown"
     >
+      <GwProviderIcon v-if="selected?.provider" :name="selected.provider" />
       <span class="value" :class="{ placeholder: !selected }">{{ selected ? selected.label : t(placeholder) }}</span>
       <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
     </button>
@@ -175,6 +177,7 @@ onBeforeUnmount(hide)
         @click="onOptionClick(i)"
         @pointermove="onOptionHover(i)"
       >
+        <GwProviderIcon v-if="o.provider" :name="o.provider" />
         <span class="label">{{ o.label }}</span>
         <span v-if="o.hint" class="hint">{{ o.hint }}</span>
         <svg v-if="o.value === modelValue" class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>

@@ -9,12 +9,13 @@ import { session } from './session'
 export interface Overview {
   totals: { reported?: number; estimated?: number; unknown?: number; spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
   series: { bucket: number; namespace: string; spend: number; calls: number }[]
-  topNamespaces: { namespace: string; spend: number; calls: number }[]
-  topActors: { actor: string; spend: number; calls: number }[]
-  topModels: { model: string; spend: number; calls: number }[]
+  topNamespaces: { unknown?: number; namespace: string; spend: number; calls: number }[]
+  reportedApps?: { key: string; spend: number; calls: number; unknown: number }[]
+  topActors: { unknown?: number; actor: string; spend: number; calls: number }[]
+  topModels: { unknown?: number; model: string; spend: number; calls: number }[]
   agentsByOwner: { owner: string; email: string | null; spend: number; calls: number; agents: number; ownCalls: number; ownSpend: number }[]
   providers: {
-    provider: string; calls: number; errors: number; fallbacks: number; errorRate: number; fallbackRate: number
+    provider: string; spend: number; unknown: number; calls: number; errors: number; fallbacks: number; errorRate: number; fallbackRate: number
     failedAttempts: number; attemptFailureRate: number
   }[]
   attemptsSampled: boolean
@@ -60,14 +61,12 @@ export function matchedCalls(o: Overview, namespaceFilter: string | undefined): 
 
 // ---- Lookups, read once per visit ----
 
+// Coalesce concurrent requests, then let the next refresh discover new apps and models.
 let filterValues: Promise<FilterValues> | null = null
 
 /** The values the filter bar offers: what the logs of the last 90 days hold. */
 export function loadFilterValues(): Promise<FilterValues> {
-  filterValues ??= api<FilterValues>('/filters').catch((e: unknown) => {
-    filterValues = null
-    throw e
-  })
+  filterValues ??= api<FilterValues>('/filters').finally(() => { filterValues = null })
   return filterValues
 }
 

@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { hashPassword } from '../src/admin/password'
 import { openD1 } from '../src/db/d1'
 import { migrateD1 } from '../src/db/migrate-d1'
 import { createWorker, type WorkerEnv } from '../src/worker'
@@ -101,17 +102,19 @@ test('the dashboard comes from the static assets binding, with security headers'
   expect(assetsAsked).toContain('/assets/app.js')
 })
 
-test('a new Worker verifies its configured owner across cold starts without logging credentials', async () => {
-  const sent: any[] = []
+test('a new Worker signs in immediately across cold starts without sending or logging credentials', async () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-  const { env } = makeEnv({ GW_OWNER_EMAIL: 'owner@example.com', EMAIL_FROM: 'OpenGateway <noreply@example.com>',
-    EMAIL: { send: async (message: unknown) => { sent.push(message) } } })
-  const post = (path: string, body: object) => call(createWorker({ fetch: okFetch }), env, makeCtx().ctx, '/admin/api/setup' + path,
-    { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify(body) })
-  expect((await post('/email', { email: 'owner@example.com' })).status).toBe(200)
-  const code = /code is ([A-Z0-9-]+)/.exec(sent[0].text)![1]
-  expect((await post('', { email: 'owner@example.com', name: 'Owner', password: 'correct horse battery', code })).status).toBe(200)
-  expect(JSON.stringify(log.mock.calls)).not.toContain(code)
+  const email = 'owner@example.com'
+  const password = 'correct horse battery'
+  const encoded = Buffer.from(await hashPassword(password)).toString('base64url')
+  const { env } = makeEnv({ GW_OWNER_EMAIL: email, GW_OWNER_PASSWORD_HASH: encoded })
+  const state = await call(createWorker(), env, makeCtx().ctx, '/admin/api/state')
+  expect(await state.json()).toMatchObject({ needsSetup: false, setupNeedsCode: false })
+  const signedIn = await call(createWorker(), env, makeCtx().ctx, '/admin/api/signin/password',
+    { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify({ email, password }) })
+  expect(signedIn.status).toBe(200)
+  expect(JSON.stringify(log.mock.calls)).not.toContain(encoded)
+  expect(JSON.stringify(log.mock.calls)).not.toContain(password)
 })
 
 test('no setup code is printed once a user exists', async () => {
@@ -238,9 +241,9 @@ test('the Worker bundle holds nothing that only runs on Node', async () => {
   expect(imports.filter((p) => p.startsWith('node:') || p === 'fs' || p === 'crypto' || p === 'net')).toEqual([])
 })
 
-test('AgentMail on a Worker handles signup and recovery without a sending domain or native binding', async () => {
+test('AgentMail on a Worker handles recovery without a sending domain or native binding', async () => {
   const owner = 'owner@example.org'
-  const { env } = makeEnv({ GW_OWNER_EMAIL: owner, EMAIL_FROM: 'gateway@agentmail.to', AGENTMAIL_API_KEY: 'test-only' })
+  const { env } = makeEnv({ GW_OWNER_EMAIL: owner, GW_OWNER_PASSWORD_HASH: Buffer.from(await hashPassword('correct horse battery')).toString('base64url'), EMAIL_FROM: 'gateway@agentmail.to', AGENTMAIL_API_KEY: 'test-only' })
   const messages: { to: string[]; text: string }[] = []
   const w = createWorker({ fetch: async (url, init) => {
     expect(String(url)).toBe('https://api.agentmail.to/v0/inboxes/gateway%40agentmail.to/messages/send')
@@ -256,11 +259,10 @@ test('AgentMail on a Worker handles signup and recovery without a sending domain
     await settle()
     expect(res.status).toBe(200)
   }
-  await post('setup/email', { email: owner })
-  const code = /code is ([A-Z0-9-]+)/.exec(messages[0]!.text)![1]
-  await post('setup', { email: owner, name: 'Owner', password: 'correct horse battery', code })
+  await post('signin/password', { email: owner, password: 'correct horse battery' })
+  expect(messages).toHaveLength(0)
   await post('signin/email', { email: 'outside@example.org' })
   await post('signin/email', { email: owner })
-  expect(messages.map(m => m.to)).toEqual([[owner], [owner]])
-  await post('signin/code', { email: owner, code: /([A-Z2-9]{4}-[A-Z2-9]{4})/.exec(messages[1]!.text)![1] })
+  expect(messages.map(m => m.to)).toEqual([[owner]])
+  await post('signin/code', { email: owner, code: /([A-Z2-9]{4}-[A-Z2-9]{4})/.exec(messages[0]!.text)![1] })
 })

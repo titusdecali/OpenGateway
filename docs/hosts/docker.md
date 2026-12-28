@@ -5,15 +5,18 @@ Use this on one machine that has Docker: a laptop, a VM, or a server. It starts 
 ## What you need
 
 - Docker with the Compose plugin. Check with `docker compose version`.
-- The repository on that machine.
+- The repository on that machine. Use Node 22+ and pnpm on a trusted device to create the first administrator.
 
 ## Steps
 
-1. Go to the deploy folder and make your env file.
+1. From the repository root, choose your first admin email and password privately. Make the Compose environment file.
 
    ```
+   pnpm setup:admin
    cd deploy
    test -e .env || cp .env.example .env
+   chmod 600 .env
+   cat ../.env.opengateway-admin >> .env
    ```
 
 2. Put two secrets in `deploy/.env`. Make each one with the command shown, and paste the output after the `=`.
@@ -29,7 +32,7 @@ Use this on one machine that has Docker: a laptop, a VM, or a server. It starts 
 
    If port 8787 is busy, change the mapping in `deploy/docker-compose.yml` to `127.0.0.1:18787:8787` and set `PUBLIC_URL=http://localhost:18787` in `deploy/.env`. Use port 18787 in the URLs below. Leave the container port at 8787.
 
-4. Set [owner email and delivery](../email.md) in `deploy/.env` before signup. For a private trial, use the Mailpit instructions below instead of this command.
+4. Add [email delivery](../email.md) in `deploy/.env` for recovery and alerts. For a private trial, use the Mailpit instructions below instead of this command.
 
    ```
    docker compose up -d --build
@@ -37,7 +40,7 @@ Use this on one machine that has Docker: a laptop, a VM, or a server. It starts 
 
    The first build takes a few minutes. Expected end of the output: the three lines `Container ... Started` or `Healthy` for `postgres` and `gateway`.
 
-For a local trial, use `docker compose --profile dev up -d` with `GW_OWNER_EMAIL=owner@example.org`, `EMAIL_FROM=gateway@example.org` and `SMTP_URL=smtp://mailpit:1025` in `deploy/.env`. Open http://localhost:8025 for the inbox. This catches every message locally.
+For a local trial, use `docker compose --profile dev up -d` with `EMAIL_FROM=gateway@example.org` and `SMTP_URL=smtp://mailpit:1025` in `deploy/.env`. Open http://localhost:8025 for the inbox. This catches every message locally.
 
 ## How jobs run
 
@@ -55,7 +58,7 @@ curl http://localhost:8787/healthz
 
 Expected: `{"ok":true}`. If you get `{"ok":false}` with status 503, the gateway cannot reach Postgres. Run `docker compose logs postgres gateway`.
 
-Open http://localhost:8787/admin. Choose **Send setup code**. Check the configured owner inbox and enter the code within 10 minutes. [Verify recovery](../email.md#verify-it-works).
+Open http://localhost:8787/admin. Sign in with your admin email and password. [Verify recovery](../email.md#verify-it-works).
 
 Stop and start again. Your data stays in the `pgdata` volume:
 

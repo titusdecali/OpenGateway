@@ -1,6 +1,14 @@
-# Set up email for a new gateway
+# Set up email for OpenGateway
 
-OpenGateway uses one outbound sender for owner verification, password recovery, invitations and alerts. There is no inbound mailbox to run. The **owner** is the human who receives the code. The **sender** is an address your provider permits you to use. They can be different.
+**You can sign in with your password immediately.** Connect one outbound sender for password recovery, invitations and spending alerts. Your admin email is where you receive messages. The sender is the address they come from. You do not need to run a mail server.
+
+## First administrator
+
+- **New Cloudflare Worker** — [Guided installation](hosts/cloudflare.md#guided-install) asks for your email and password, then offers email delivery.
+- **Other new installations** — In your own terminal, run `pnpm setup:admin` from the OpenGateway repository with Node 22+. Use an inbox you control and save a unique password. Before starting the server, import both values in `.env.opengateway-admin` into your host's secret settings or private `deploy/.env`. The file holds `GW_OWNER_EMAIL` and a salted password hash in `GW_OWNER_PASSWORD_HASH`. Keep it out of Git, screenshots and chat.
+- **Already have an account?** Keep it. These settings only initialize an empty database. Changing them cannot reset your password or transfer an account.
+
+Open `/admin` at your OpenGateway URL and use that email and password. There is no public signup. If you skip email, save your password safely. You will need to configure delivery before you can use email recovery or receive alerts.
 
 ## Free sender without a domain
 
@@ -8,14 +16,14 @@ For a small team without an existing sender, use **AgentMail**. Messages come fr
 
 1. **New Cloudflare Worker** — Run [the guided install](hosts/cloudflare.md#guided-install) and accept option 1. **Other hosts** — Run `pnpm setup:email` from the repository root in your private terminal.
 2. Enter the email address the first administrator has confirmed they can open. Approve [creating the free sender](https://docs.agentmail.to/api-reference/agent/sign-up) and enter the six-digit AgentMail code in the terminal. A mistyped code? Run the same command again with the same address to resume. Keep the private pending file until verification succeeds.
-3. The helper saves three settings in the Git-ignored file `.env.agentmail.json`. The guided Worker installer uploads them as secrets on the first deployment. On another host, copy each name and value into its secret settings or `deploy/.env` privately. Use `NAME=value` lines in Docker. Never paste the JSON into chat. Back up the file securely outside the repository.
-4. [Verify OpenGateway delivery](#verify-it-works). This second code is for your dashboard account.
+3. The helper saves three settings in the Git-ignored file `.env.agentmail.json`. The guided Worker installer uploads them as secrets on the first deployment. On another host, copy each name and value into its secret settings or `deploy/.env` privately. Keep the same `GW_OWNER_EMAIL` as your first admin and retain `GW_OWNER_PASSWORD_HASH`. Use `NAME=value` lines in Docker. Never paste the JSON into chat. Back up the file securely outside the repository.
+4. [Test recovery](#verify-it-works) after signing in. The AgentMail verification code only activates your sender.
 
 If you stopped after creating D1, use `pnpm exec wrangler deploy --config .wrangler/opengateway.json --secrets-file .env.opengateway-worker.json` for the initial deployment. Later updates use `pnpm deploy:cloudflare`.
 
 **Already have AgentMail?** Use the existing inbox address as `EMAIL_FROM`, set `AGENTMAIL_API_KEY` and `GW_OWNER_EMAIL` privately on your host. Skip account creation. Repeating provider signup may rotate your existing key.
 
-**Limits** — [Free accounts](https://docs.agentmail.to/knowledge-base/rate-limits) allow 100 sends a day. [Newly verified accounts](https://docs.agentmail.to/api-reference/agent/verify) initially allow 3 distinct recipients in the first hour, 5 in the first day and 10 in the first week. Include the owner in those counts. Recovery, invitations and alerts share the allowance. For larger teams or stricter data requirements, choose another sender before signup. Never depend on the last available send for recovery.
+**Limits** — [Free accounts](https://docs.agentmail.to/knowledge-base/rate-limits) allow 100 sends a day. [Newly verified accounts](https://docs.agentmail.to/api-reference/agent/verify) initially allow 3 distinct recipients in the first hour, 5 in the first day and 10 in the first week. Include the owner in those counts. Recovery, invitations and alerts share the allowance. For larger teams or stricter data requirements, choose another sender before inviting people. Never depend on the last available send for recovery.
 
 ## Change email service in Settings
 
@@ -44,14 +52,9 @@ This changes delivery for the entire gateway. Passwords, users, app keys, spendi
 | An approved Resend, Postmark or Amazon SES sender | Use that provider on any host, including Workers. |
 | Only a laptop for evaluation | Use [Docker and Mailpit](hosts/docker.md). All messages stay on the machine. This cannot recover a hosted account. |
 
-## Configure the host before signup
+## Configure a sender manually
 
-For manual installations, set these in the hosting dashboard or private `deploy/.env`. Replace both example addresses. Keep secrets out of Git, screenshots and chat.
-
-```dotenv
-GW_OWNER_EMAIL=admin@example.org
-EMAIL_FROM=OpenGateway <noreply@notify.example.org>
-```
+Keep your admin settings. Set `EMAIL_FROM` in your hosting dashboard or private `deploy/.env` to a sender approved by your mail provider. For example, use `EMAIL_FROM=OpenGateway <noreply@notify.example.org>` with your own verified domain.
 
 Add **one** delivery method. Use the provider’s secret input on hosted platforms.
 
@@ -65,10 +68,8 @@ Restart or redeploy. On an existing gateway, preserve the database, encryption k
 
 ## Verify it works
 
-1. The installer gives you the OpenGateway URL and the exact first administrator email. At `/admin`, check the masked hint and enter that address, your name and password. Select **Send setup code** once. A code proves that you control the address before OpenGateway grants admin access. Check that address for **[OpenGateway] Verify the first administrator**. Enter the newest code within 10 minutes and choose **Create account**. If the page shows a countdown, check for the existing email before requesting another.
-2. Keep this session open. In a private window choose **Sign in with email code** and confirm you can sign in. To replace a forgotten password, open **Your account → Password** within 10 minutes of signing in by email.
-3. Add people in **Access → People**. Under **Alerts and limits → New alert**, choose a threshold, time period and active members. Sending a test email does not create an alert.
+1. Sign in at `/admin` using your email and password. Confirm the sender in **Settings → Email**.
+2. Keep this session open. In a private window choose **No password yet, or forgot it? Sign in with an email code** and confirm you can sign in. To replace a forgotten password, open **Your account → Password** within 10 minutes of signing in by email.
+3. Add people in **Access**. Under **Alerts → New alert** (or **Alerts and limits** with routing enabled), choose a threshold, time period and active members. Sending a test email does not create an alert.
 
-**An agent set this up and you don’t know the address?** Ask it to confirm only the value of `GW_OWNER_EMAIL` from the installation handoff. Keep passwords, keys and codes private. If you cannot open that email, have the installer correct the address before signup and check delivery. Changing this setting cannot transfer an existing account.
-
-**No message?** Check spam, the configured owner and sender, provider activity, daily limits and recipient restrictions. For AgentMail, confirm the inbox belongs to the configured account. Wait one minute before requesting another setup code. Five requests per hour are allowed. Never send a code to your agent. A successful health check alone cannot confirm email delivery.
+**No message?** Check the recipient address, spam folder, sender configuration, provider activity, daily limits and recipient restrictions. For AgentMail, confirm the sender belongs to your account. Never send a code to your agent. A successful health check alone cannot confirm email delivery.

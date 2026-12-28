@@ -1,6 +1,6 @@
 # Deploy on Fly.io
 
-For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+For a new installation, run `pnpm setup:admin` privately at the repository root. Set `GW_OWNER_EMAIL` and `GW_OWNER_PASSWORD_HASH` from `.env.opengateway-admin` as host secrets. [Add email](../email.md) for recovery and spending alerts.
 
 Fly runs the image as a Machine. Use Fly Postgres, Supabase, Neon, or any Postgres 16 you can reach.
 
@@ -33,6 +33,7 @@ Fly runs the image as a Machine. Use Fly Postgres, Supabase, Neon, or any Postgr
 3. Set the secrets. They are stored encrypted by Fly.
 
    ```
+   fly secrets import < .env.opengateway-admin
    fly secrets set GW_MASTER_KEY="$(openssl rand -base64 32)" DATABASE_URL="postgres://..." PUBLIC_URL="https://<your-app>.fly.dev"
    ```
 
@@ -56,7 +57,7 @@ With one Machine always running, the timer inside the container runs them. If yo
 curl https://<your-app>.fly.dev/healthz
 ```
 
-Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
+Expected `{"ok":true}`. Open `/admin` and sign in with your admin email and password. [Test recovery](../email.md#verify-it-works) if you enabled email.
 
 ## Not run here
 

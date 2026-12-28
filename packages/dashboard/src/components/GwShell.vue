@@ -52,7 +52,12 @@ const groups = computed(() => {
   const role = user.value?.role
   const items: NavItem[] = router.getRoutes()
     .filter((r) => r.meta.nav && role && (!r.meta.nav.roles || r.meta.nav.roles.includes(role)))
-    .map((r) => ({ path: r.path, nav: r.meta.nav! }))
+    .filter(r => session.state?.routingEnabled !== false || !['/rules', '/models'].includes(r.path))
+    .map((r) => {
+      const nav = r.meta.nav!
+      if (session.state?.routingEnabled === false && r.path === '/alerts') return { path: r.path, nav: { ...nav, label: 'Alerts' } }
+      return { path: r.path, nav }
+    })
   const out: { name: string; items: NavItem[] }[] = []
   for (const item of items) {
     const name = item.nav.group ?? ''
@@ -84,7 +89,7 @@ function onAccountClose() {
 }
 
 /** Ask (GwAsk) is for viewers and admins. */
-const showAsk = computed(() => user.value !== null && canAsk())
+const showAsk = computed(() => session.state?.routingEnabled !== false && user.value !== null && canAsk())
 
 function onAsk() {
   menuOpen.value = false

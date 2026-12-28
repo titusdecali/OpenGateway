@@ -4,12 +4,13 @@ import type { ApiError, CallAttempt } from '../../api'
 import { api } from '../../api'
 import GwAttemptTrail from '../../components/GwAttemptTrail.vue'
 import GwCopy from '../../components/GwCopy.vue'
+import GwProvider from '../../components/GwProvider.vue'
 import GwPanel from '../../components/GwPanel.vue'
-import { count, DASH, duration, money } from '../../format'
+import { count, DASH, duration, callMoney } from '../../format'
 import { t } from '../../i18n'
 import { tierName } from '../../models-logic'
 import { actorName, loadRuleNames, type Person, RULE_KIND_TEXT, shownError, type LogDetail } from '../../reports'
-import { callSummary, longTime } from './log-text'
+import { callSummary, isReported, longTime } from './log-text'
 
 // The detail panel of one call. It answers the Logs screen's question, "What happened on this
 // call?": a sentence first, then the attempt trail (the order the models were tried and how each
@@ -29,7 +30,7 @@ async function load(id: string | null) {
   if (id === null) return
   loading.value = true
   try {
-    const [r, names] = await Promise.all([api<LogDetail>(`/logs/${encodeURIComponent(id)}`), loadRuleNames()])
+    const [r, names] = await Promise.all([api<LogDetail>(`/logs/${encodeURIComponent(id)}`), isReported({ id }) ? new Map<string, string>() : loadRuleNames()])
     if (id !== props.id) return
     row.value = r
     ruleNames.value = names
@@ -77,25 +78,33 @@ const hits = computed(() => (row.value?.rule_hits ?? []).map((h) => ({
 const fields = computed<[string, string][]>(() => {
   const r = row.value
   if (!r) return []
-  const tokens = r.input_tokens || r.output_tokens
-    ? (r.cached_tokens
-      ? t('{input} in, {output} out, {cached} cached', { input: count(r.input_tokens), output: count(r.output_tokens), cached: count(r.cached_tokens) })
-      : t('{input} in, {output} out', { input: count(r.input_tokens), output: count(r.output_tokens) }))
-    : '0'
-  // The model and the tries are in the sentence and the Tries list above, so they are not repeated here.
-  const out: [string, string][] = [
+  const missing = r.token_missing ?? 0
+  const tokens = t('{input} in, {output} out, {cached} cached', {
+    input: missing & 1 ? DASH : count(r.input_tokens),
+    output: missing & 2 ? DASH : count(r.output_tokens),
+    cached: missing & 4 ? DASH : count(r.cached_tokens),
+  })
+  const out: [string, string][] = isReported(r) ? [
+    [t('App'), r.actor_id ?? DASH],
+    [t('Feature'), r.purpose ?? DASH],
+    [t('Model'), r.model ?? DASH],
+  ] : [
     [t('App'), r.namespace ?? DASH],
     [t('Model choice'), r.tier ? tierName(r.tier) : DASH],
     [t('Purpose'), r.purpose ?? DASH],
     [t('Who called'), who.value.actor],
     ...(who.value.owner === null ? [] : [[t('Owner'), who.value.owner] as [string, string]]),
     [t('Provider key'), r.provider_key_label ?? DASH],
-    [t('Tokens'), tokens],
-    [t('Cost'), r.cost_source === 'partial' ? t('{cost} (partial)', { cost: money(r.cost_usd) }) : r.cost_source
-      ? t(r.cost_source === 'computed' ? '{cost} (computed from the model list price)' : '{cost} (reported by the provider)', { cost: money(r.cost_usd) })
-      : r.status === 'rejected' ? money(r.cost_usd) : t('Unknown cost')],
-    [t('Response time'), duration(r.latency_ms)],
   ]
+  out.push(
+    [t('Tokens'), tokens],
+    [t('Cost'), r.cost_source === 'partial' ? t('{cost} (partial)', { cost: callMoney(r.cost_usd) }) : r.cost_source
+      ? r.cost_source === 'computed' ? t('{cost} (estimated)', { cost: callMoney(r.cost_usd) })
+        : isReported(r) ? t('{cost} (reported by app)', { cost: callMoney(r.cost_usd) })
+        : t('{cost} (reported by the provider)', { cost: callMoney(r.cost_usd) })
+      : r.status === 'rejected' ? callMoney(r.cost_usd) : t('Unknown cost')],
+    [t('Response time'), duration(r.latency_ms)],
+  )
   if (r.error_code) out.push([t('Error code'), r.error_code])
   return out
 })
@@ -152,13 +161,17 @@ const metadata = computed(() => {
       <section aria-labelledby="fields-title">
         <h3 id="fields-title">{{ t('Details') }}</h3>
         <dl class="kv">
+          <template v-if="row.provider">
+            <dt>{{ t('Provider') }}</dt><dd><GwProvider :provider="row.provider" /></dd>
+          </template>
           <template v-for="[k, v] in fields" :key="k">
             <dt>{{ k }}</dt><dd :class="{ dash: v === DASH }">{{ v }}</dd>
           </template>
         </dl>
+        <p v-if="row.token_missing" class="muted">{{ t('A dash means the app did not report this count.') }}</p>
       </section>
 
-      <section aria-labelledby="meta-title">
+      <section v-if="!isReported(row)" aria-labelledby="meta-title">
         <h3 id="meta-title">{{ t('Metadata') }}</h3>
         <dl v-if="metadata.length" class="kv">
           <template v-for="[k, v] in metadata" :key="k">

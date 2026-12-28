@@ -6,7 +6,7 @@ function simulate(answers, enabled = true) {
   const calls = []
   let verified = enabled
   let saved
-  const ask = async () => answers.shift() ?? ''
+  const ask = async (_, secret) => secret ? 'test admin password' : answers.shift() ?? ''
   function run(...args) {
     const command = args.join(' ')
     calls.push(command)
@@ -48,7 +48,7 @@ import { provision } from './setup-email.mjs'
 test('default sender works without zone permissions and never stores the key in Wrangler config', async () => {
   const answers = ['admin@example.org', '', 'y', 'y']
   const commands = []
-  await setup(async () => answers.shift(), (...args) => {
+  await setup(async (_, secret) => secret ? 'test admin password' : answers.shift(), (...args) => {
     commands.push(args)
     return 'database_id = "12345678-1234-1234-1234-123456789012"'
   }, config => {
@@ -86,10 +86,50 @@ test('signup requires consent and resumes failed verification without rotating t
   assert.equal(statSync(file).mode & 0o077, 0)
   assert.equal(readFileSync(file, 'utf8').includes('123456'), false)
   const target = join(dir, 'worker.json')
-  saveWorkerSecrets(file, target)
+  saveWorkerSecrets(file, 'test-hash', target)
   const secrets = JSON.parse(readFileSync(target, 'utf8'))
+  assert.equal(secrets.GW_OWNER_PASSWORD_HASH, 'test-hash')
   assert.equal(secrets.AGENTMAIL_API_KEY, 'private-key')
   assert.equal(Buffer.from(secrets.GW_MASTER_KEY, 'base64').length, 32)
   assert.equal(statSync(target).mode & 0o077, 0)
   assert.throws(() => saveWorkerSecrets(null, target), { code: 'EEXIST' })
+})
+
+import { adminCredentials, saveAdmin } from './setup-admin.mjs'
+
+test('admin credentials require private matching passwords and are only written once', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'og-admin-'))
+  t.after(() => rmSync(dir, { force: true, recursive: true }))
+  const file = join(dir, 'admin.env')
+  const password = '  test password  '
+  const read = (...answers) => adminCredentials(async (_, secret) => {
+    if (!secret) return 'OWNER@example.org'
+    return answers.shift()
+  })
+  await assert.rejects(read('too short'), /10–200/)
+  await assert.rejects(read(password, password.trim()), /did not match/)
+  const first = await read(password, password)
+  const second = await read(password, password)
+  assert.notEqual(first.GW_OWNER_PASSWORD_HASH, second.GW_OWNER_PASSWORD_HASH)
+  assert.equal(first.GW_OWNER_EMAIL, 'owner@example.org')
+  saveAdmin(first, file)
+  assert.equal(statSync(file).mode & 0o077, 0)
+  assert.equal(readFileSync(file, 'utf8').includes(password), false)
+  assert.throws(() => saveAdmin(second, file), { code: 'EEXIST' })
+})
+
+test('skipping email needs no provider or DNS and keeps the password hash out of the config', async () => {
+  const answers = ['owner@example.org', '3', 'y', 'n']
+  const calls = []
+  await setup(async (_, secret) => secret ? 'test admin password' : answers.shift(), (...args) => {
+    calls.push(args[0])
+    return 'database_id = "12345678-1234-1234-1234-123456789012"'
+  }, (config, mail, hash) => {
+    assert.equal(mail, null)
+    assert.equal(config.vars.GW_OWNER_EMAIL, 'owner@example.org')
+    assert.equal(config.send_email, undefined)
+    assert.ok(hash)
+    assert.equal(JSON.stringify(config).includes(hash), false)
+  }, () => assert.fail('unexpected provider call'))
+  assert.deepEqual(calls, ['d1'])
 })

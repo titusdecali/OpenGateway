@@ -78,7 +78,7 @@ const lines = computed<Line[]>(() => {
   const line = (key: string, name: string, colour: string): Line => ({ key, name, colour, values: buckets.value.map((b) => by.get(key)?.get(b) ?? 0) })
   const out = props.order.filter((n) => by.has(n)).slice(0, COLOURS).map((n) => line(n, appLabel(n), `var(--cat-${props.order.indexOf(n) % COLOURS + 1})`))
   if (by.has(RULES_NAMESPACE) && !out.some(l => l.key === RULES_NAMESPACE)) out.push(line(RULES_NAMESPACE, appLabel(RULES_NAMESPACE), 'var(--text)'))
-  if (by.has('other')) out.push(line('other', props.moreCount === 1 ? t('{n} more app', { n: props.moreCount }) : t('{n} more apps', { n: props.moreCount }), 'var(--chart-2)'))
+  if (by.has('other')) out.push(line('other', props.moreCount === 1 ? t('{n} more feature', { n: props.moreCount }) : t('{n} more features', { n: props.moreCount }), 'var(--chart-2)'))
   if (by.has(NO_NAMESPACE)) out.push(line(NO_NAMESPACE, t('No app'), 'var(--chart-muted)'))
   return out
 })
@@ -160,7 +160,7 @@ function onLeave() {
 
 const ariaLabel = computed(() => {
   const totals = lines.value.map((l) => `${l.name} ${money(l.values.reduce((a, v) => a + v, 0))}`).join(', ')
-  return size.value === HOUR_MS ? t('Spend per hour by app. {totals}.', { totals }) : t('Spend per day by app. {totals}.', { totals })
+  return size.value === HOUR_MS ? t('Spend per hour by feature. {totals}.', { totals }) : t('Spend per day by feature. {totals}.', { totals })
 })
 </script>
 

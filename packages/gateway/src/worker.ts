@@ -10,7 +10,7 @@ import { migrateD1 } from './db/migrate-d1'
 import type { Db } from './db/types'
 import { cloudflareSender, isSendEmailBinding } from './email/cloudflare'
 import { pickHttpSender } from './email/index'
-import { ensureInstance } from './instance'
+import { ensureFirstAdmin, ensureInstance } from './instance'
 import { runJobs, type JobDeps } from './jobs'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
@@ -88,6 +88,7 @@ export function createWorker(options: WorkerOptions = {}) {
     // It lives in D1 next to the data. Setting GW_MASTER_KEY (or a KMS key) keeps it apart; see docs/hosts/cloudflare.md.
     if (!instanceReady) {
       ownKey = (await ensureInstance(db, now(), { makeMasterKey: !strings.GW_MASTER_KEY })).masterKey
+      await ensureFirstAdmin(db, now(), strings)
       instanceReady = true
     }
     if (!strings.GW_MASTER_KEY && ownKey) strings.GW_MASTER_KEY = ownKey
@@ -110,7 +111,7 @@ export function createWorker(options: WorkerOptions = {}) {
     site ??= siteSource({ publicUrl: config.publicUrl, email, emailFrom: config.emailFrom, oidc: config.oidc })
     const deps: Deps = {
       db, masterKey: master.key, fetch: doFetch, now, providers: PROVIDERS, email, publicUrl: config.publicUrl, serverUrl: config.publicUrl, emailFrom: config.emailFrom,
-      site, defer: (p) => ctx.waitUntil(p), ownerEmail: strings.GW_OWNER_EMAIL, clientIp: { host: 'workers' },
+      site, defer: (p) => ctx.waitUntil(p), clientIp: { host: 'workers' },
     }
     // What an admin saved on the Settings page fills in what the Worker's settings leave out.
     Object.assign(deps, await site.get(deps))

@@ -1,6 +1,8 @@
 # Budgets, caps, and alerts
 
-For an admin who wants to stop or hear about spend before the provider's invoice does. A **cap** stops calls when spend or call count reaches a limit. An **alert** sends an email when it does, and stops nothing. Both read the gateway's own call log. A third kind, **unusual-usage alerts**, watches for spend far above the usual.
+**Reporting can warn you after usage arrives.** In **Alerts → New alert**, choose **App / feature** to watch all of `support` or just `support.chat.reply`. Pick a threshold and [verify email](email.md) for the members who should receive it. Reports can be delayed, lost or missing prices. Use provider-side controls to limit direct requests.
+
+**Caps apply only to routed calls.** A cap stops new routed calls when recorded routed spend or call count reaches its limit. A direct report does not consume a routed cap. Alerts can include both reported and routed usage. Unusual-usage alerts watch for spending far above normal.
 
 ## Read this first: what the numbers cannot do
 
@@ -90,7 +92,7 @@ Each hour, the gateway checks the last complete UTC hour for each namespace and 
 
 The email goes to every admin, and to the owner when the actor is an agent.
 
-Change them on the **Alerts and limits** page, or:
+Change them on the **Alerts** page, or:
 
 ```
 curl -X PUT https://gateway.example.com/admin/api/unusual \

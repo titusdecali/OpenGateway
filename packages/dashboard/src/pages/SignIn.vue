@@ -33,7 +33,7 @@ const delivery = computed(() => state.value?.signIn.emailDelivery ?? false)
 const oidc = computed(() => state.value?.signIn.oidc ?? [])
 // How the code arrives is the answer to this screen's question, so it is the line under the title.
 const deliveryLine = computed(() => (delivery.value
-  ? t('Enter the email address an admin added for you. We email you a one-time code.')
+  ? t('Enter your OpenGateway account email to receive a one-time sign-in code.')
   : t('Enter the email address an admin added for you. Email is not set up on this gateway, so the code is printed in the server log.')))
 
 // The gateway sends a fixed code here after a failed provider sign-in. Each gets a plain sentence.
@@ -192,7 +192,7 @@ onMounted(() => { if (!session.state) void load() })
         </GwField>
         <p v-if="passwordError && delivery" class="muted forgot">{{ t('Forgot it? Sign in with an email code, then change it under your name.') }}</p>
         <GwButton variant="primary" type="submit" :busy="busy">{{ t('Sign in') }}</GwButton>
-        <p v-if="!delivery" class="muted forgot">{{ t('Email recovery is unavailable. If you forgot your password, contact the gateway operator.') }}</p>
+        <p v-if="!delivery" class="muted forgot">{{ t('Email recovery is off. An admin can enable it in Settings → Email.') }}</p>
         <div class="links">
           <button v-if="state?.signIn.email" type="button" class="btn ghost" @click="onUseCode">{{ delivery ? t('No password yet, or forgot it? Sign in with an email code') : t('Sign in with a server log code') }}</button>
         </div>

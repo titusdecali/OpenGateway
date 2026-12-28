@@ -17,7 +17,10 @@ const ERROR_TEXT: Record<string, string> = {
 
 const answered = (a: CallAttempt) => a.status === 200 && !a.error
 
+export const isReported = (row: { id?: string }) => row.id?.startsWith('report-') === true
+
 export interface CallFacts {
+  id?: string
   status: string
   model: string | null
   error_code: string | null
@@ -26,6 +29,11 @@ export interface CallFacts {
 
 /** One sentence: what happened on this call. */
 export function callSummary(c: CallFacts): string {
+  if (isReported(c)) {
+    if (c.status === 'failed') return t('The app reported a failed call.')
+    if (c.status === 'aborted') return t('The app reported that the call was cancelled.')
+    return t('The app reported a successful call.')
+  }
   const failed = c.attempts.filter((a) => !answered(a)).length
   const reason = c.error_code ? t(ERROR_TEXT[c.error_code] ?? c.error_code) : null
   if (c.status === 'ok') {

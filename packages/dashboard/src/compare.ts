@@ -66,7 +66,7 @@ export function highlights(o: Overview): Highlight[] {
     if (er.ratio !== null && er.ratio >= NOTABLE_RISE) out.push({ tone: 'bad', figure: pct(errorRate(cur)), label: t('Error rate, up'), detail: t('Was {rate} before.', { rate: pct(errorRate(p)) }) })
   }
 
-  const base = cur.spendWithoutRuleChecks
+  const base = cur.unknown ? 0 : cur.spendWithoutRuleChecks
   const share = (v: number) => `${Math.round((v / base) * 100)}%`
   const topModel = o.topModels[0]
   if (base > 0 && topModel && topModel.spend / base >= NOTABLE_SHARE) {
@@ -74,7 +74,7 @@ export function highlights(o: Overview): Highlight[] {
   }
   const topNs = o.topNamespaces[0]
   if (base > 0 && topNs && topNs.spend / base >= NOTABLE_SHARE) {
-    out.push({ tone: 'info', figure: share(topNs.spend), label: t('Of spend in one app'), detail: appLabel(topNs.namespace) })
+    out.push({ tone: 'info', figure: share(topNs.spend), label: topNs.namespace.includes('.') ? t('Of spend on one feature') : t('Of spend in one app'), detail: appLabel(topNs.namespace) })
   }
 
   const worst = [...o.providers].sort((a, b) => b.failedAttempts - a.failedAttempts)[0]

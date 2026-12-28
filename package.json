@@ -12,6 +12,7 @@
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
     "dev:dashboard": "pnpm --filter @ai-gateway/dashboard dev",
+    "setup:admin": "node scripts/setup-admin.mjs",
     "setup:email": "node scripts/setup-email.mjs",
     "setup:cloudflare": "pnpm --filter @ai-gateway/dashboard build && node scripts/setup-cloudflare.mjs",
     "deploy:cloudflare": "pnpm --filter @ai-gateway/dashboard build && wrangler deploy --config .wrangler/opengateway.json",

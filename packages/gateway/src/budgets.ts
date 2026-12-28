@@ -123,8 +123,8 @@ function coverText(rule: AlertRuleRow, actorId: string, namespace: string, owner
 }
 
 async function usedBy(db: Db, rule: AlertRuleRow, value: string | null, from: number, to: number, exact?: true): Promise<number> {
-  if (rule.scope_type === 'owner' && value !== null) return measureOwner(db, value, rule.metric, from, to)
-  return measure(db, { type: rule.scope_type, value, ...(exact ? { exact } : {}) }, rule.metric, from, to)
+  if (rule.scope_type === 'owner' && value !== null) return measureOwner(db, value, rule.metric, from, to, true)
+  return measure(db, { type: rule.scope_type, value, ...(exact ? { exact } : {}) }, rule.metric, from, to, true)
 }
 
 /**
@@ -141,9 +141,9 @@ export async function blockedByCaps(db: Db, now: number, rules?: AlertRuleRow[])
     const to = nextWindowStart(now, rule.time_window)
     let over: string[]
     if (rule.scope_value === '*') {
-      over = [...(await measureEach(db, type, rule.metric, from, to))].filter(([, n]) => n >= rule.threshold).map(([k]) => k)
+      over = [...(await measureEach(db, type, rule.metric, from, to, true))].filter(([, n]) => n >= rule.threshold).map(([k]) => k)
     } else if (rule.scope_value !== null) {
-      over = (await measure(db, { type, value: rule.scope_value }, rule.metric, from, to)) >= rule.threshold ? [rule.scope_value] : []
+      over = (await measure(db, { type, value: rule.scope_value }, rule.metric, from, to, true)) >= rule.threshold ? [rule.scope_value] : []
     } else {
       over = []
     }

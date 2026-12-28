@@ -33,7 +33,7 @@
   // "send_email": [{ "name": "EMAIL" }],
 
   // Settings that are not secrets. Secrets are not written here. Set them with `wrangler secret put <NAME>`:
-  // GW_MASTER_KEY (optional), RESEND_API_KEY or POSTMARK_SERVER_TOKEN, OIDC_* client secrets, CRON_SECRET.
+  // GW_OWNER_PASSWORD_HASH (from pnpm setup:admin), GW_MASTER_KEY (optional), RESEND_API_KEY or POSTMARK_SERVER_TOKEN, OIDC_* client secrets, CRON_SECRET.
   "vars": {
     // "PUBLIC_URL": "https://ai-gateway.example.workers.dev",
     // "GW_OWNER_EMAIL": "admin@example.com",

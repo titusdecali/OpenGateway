@@ -8,6 +8,7 @@ import {
 } from '../alert-text'
 import GwButton from '../components/GwButton.vue'
 import GwField from '../components/GwField.vue'
+import GwProvider from '../components/GwProvider.vue'
 import GwPanel from '../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../components/GwSelect.vue'
 import GwShell from '../components/GwShell.vue'
@@ -45,6 +46,7 @@ const MAX_RECIPIENTS = 20
 const route = useRoute()
 const router = useRouter()
 // A viewer or an engineer may read this page; only an admin may change anything on it.
+const routing = computed(() => session.state?.routingEnabled !== false)
 const isAdmin = computed(() => session.state?.user?.role === 'admin')
 // Unusual usage is settings only, and only an admin may read them, so others do not get the tab.
 const tabs = computed(() => (isAdmin.value ? TABS : TABS.filter((x) => x.id !== 'unusual')))
@@ -66,7 +68,7 @@ const unusualError = ref<ApiError | null>(null)
 
 const suggestions = ref<Record<string, string[]>>({})
 
-// People by id, so a caller or owner reads as a name everywhere a rule names one: the datalist, the
+// People by id, so a caller or owner reads as a name everywhere a rule names one: the suggestions, the
 // live sentence, the rules table and the history. Reused from Overview and Logs (reports.ts).
 const people = ref<Map<string, Person>>(new Map())
 /** A caller or owner id shown as the person's name; the other scope types already show a name. */
@@ -187,7 +189,7 @@ function loadAll() {
   void loadEvents()
   void loadUnusual()
   void loadSuggestions()
-  void loadApps()
+  if (routing.value) void loadApps()
   void loadAdmins()
   void loadPeople().then((p) => { people.value = p })
 }
@@ -196,6 +198,7 @@ function loadAll() {
 // unsaved changes. A second page of history stays as it is.
 function refreshAll() {
   void loadEmail()
+  if (!panelOpen.value) void loadSuggestions()
   void loadRules(true)
   if (!eventsCursor.value || events.value.length <= HISTORY_PAGE) void loadEvents(false, true)
   if (!unusualDirty.value) void loadUnusual()
@@ -206,6 +209,7 @@ onShow(loadAll, refreshAll)
 const ruleById = computed(() => new Map(rules.value.map((r) => [r.id, r])))
 const onCount = computed(() => rules.value.filter((r) => r.enabled))
 const finding = computed(() => {
+  if (!routing.value && !rulesError.value) return t('Alerts notify you after an app reports usage. They cannot stop direct AI calls.')
   if (rulesLoading.value) return t('Alerts, spending limits, and the emails they sent.')
   if (rulesError.value) return t('The alerts did not load.')
   const alerts = onCount.value.filter((r) => r.kind === 'alert').length
@@ -264,7 +268,7 @@ const columns = computed<GwColumn<AlertRule>[]>(() => [
   { key: 'enabled', label: t('Status'), format: (r) => (r.enabled ? t('On') : t('Off')) },
 ])
 // A non-admin gets no "add one" invitation, since they cannot add one.
-const rulesEmptyText = computed(() => (isAdmin.value
+const rulesEmptyText = computed(() => !routing.value ? t('No alerts yet.') : (isAdmin.value
   ? t('No alerts or spending limits yet. Add one to get an email when spend or calls pass an amount.')
   : t('No alerts or spending limits yet.')))
 
@@ -338,7 +342,7 @@ const adminsText = computed(() => admins.value.map((a) => (a.name ? `${a.name} (
 const queryText = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '')
 /** A new rule's starting point: the kind and caller or app from the link, the signed-in admin's email. */
 function newForm(): Partial<AlertForm> {
-  const kind: AlertKind = route.query.kind === 'cap' ? 'cap' : 'alert'
+  const kind: AlertKind = routing.value && route.query.kind === 'cap' ? 'cap' : 'alert'
   const out: Partial<AlertForm> = { kind, recipients: session.state?.user?.email ?? '' }
   const actor = queryText('actor')
   const app = queryText('namespace')
@@ -384,13 +388,13 @@ const panelTitle = computed(() => {
 })
 
 const scopeOptions = computed<GwOption[]>(() => [
-  { value: 'all', label: t('The whole gateway') },
-  { value: 'namespace', label: t('App') },
+  { value: 'all', label: t('All apps') },
+  { value: 'namespace', label: t('App / feature') },
   { value: 'actor', label: t('Caller'), hint: t("A person or an app's access key.") },
   { value: 'owner', label: t('Owner'), hint: t('the apps and features a person owns') },
   { value: 'provider', label: t('Provider') },
   { value: 'model', label: t('Model') },
-])
+].filter(option => routing.value || option.value === form.scopeType || !['actor', 'owner'].includes(option.value)))
 // Whole English sentences for each scope type, so Korean orders the noun its own way.
 type NamedScope = Exclude<ScopeType, 'all'>
 const WHICH_TEXT: Record<NamedScope, string> = {
@@ -412,6 +416,15 @@ const CAP_WHY_TEXT: Record<TimeWindow, string> = {
 }
 const scopeKey = computed<NamedScope | null>(() => (form.scopeType === 'all' ? null : form.scopeType))
 const whichText = computed(() => (scopeKey.value ? t(WHICH_TEXT[scopeKey.value]) : ''))
+// Suggest recent names without restricting alerts to features that have already run.
+const recentNames = computed(() => {
+  const type = scopeKey.value
+  if (!type) return []
+  const seen = suggestions.value[type] ?? []
+  const names = type === 'namespace' ? [...new Set([...seen.map(n => n.split('.')[0]!), ...seen])] : seen
+  const q = form.scopeValue.trim().toLowerCase()
+  return names.filter(n => n !== form.scopeValue && (n.toLowerCase().includes(q) || scopeName(type, n).toLowerCase().includes(q))).slice(0, 6)
+})
 const nameLabel = computed(() => (scopeKey.value ? t(NAME_LABEL_TEXT[scopeKey.value]) : ''))
 const namePlaceholder = computed(() => (scopeKey.value ? t(NAME_PLACEHOLDER_TEXT[scopeKey.value]) : ''))
 const capWhy = computed(() => t(CAP_WHY_TEXT[form.window]))
@@ -437,6 +450,7 @@ function setMetric(m: Metric) { form.metric = m }
 function setWindow(w: TimeWindow) { form.window = w }
 function setEach(each: boolean) { form.each = each }
 function setScope(v: string) {
+  if (form.scopeType !== v) form.scopeValue = ''
   form.scopeType = v as ScopeType
   if (!ownerScope.value) form.notifyOwner = false
 }
@@ -593,7 +607,7 @@ function onRetryUnusual() { void loadUnusual() }
       <header class="title-row">
         <div>
           <div class="kicker">OpenGateway · {{ t('Watch') }}</div>
-          <h1 class="page-title">{{ t('Alerts and limits') }}</h1>
+          <h1 class="page-title">{{ routing ? t('Alerts and limits') : t('Alerts') }}</h1>
           <p class="sub">
             {{ finding }}
             <template v-if="lastAlert">{{ ' ' }}<button type="button" class="link-text" @click="onTab('history')">{{ lastAlert }}</button></template>
@@ -601,8 +615,8 @@ function onRetryUnusual() { void loadUnusual() }
           </p>
         </div>
         <div v-if="isAdmin" class="title-actions">
-          <GwButton variant="outline" @click="onNewAlert">{{ t('New alert') }}</GwButton>
-          <GwButton variant="primary" @click="onNewCap">{{ t('New spending limit') }}</GwButton>
+          <GwButton variant="primary" @click="onNewAlert">{{ t('New alert') }}</GwButton>
+          <GwButton v-if="routing" variant="outline" @click="onNewCap">{{ t('New spending limit') }}</GwButton>
         </div>
       </header>
 
@@ -611,12 +625,13 @@ function onRetryUnusual() { void loadUnusual() }
           v-for="item in tabs" :id="`tab-${item.id}`" :key="item.id" type="button" role="tab"
           :aria-selected="tab === item.id" :aria-controls="`pane-${item.id}`" :tabindex="tab === item.id ? 0 : -1" @click="onTab(item.id)"
         >
-          {{ t(item.label) }}<span v-if="item.id === 'rules' && !rulesLoading && !rulesError" class="count">{{ count(rules.length) }}</span><span v-if="item.id === 'unusual' && unusual" class="count">{{ unusual.enabled ? t('On') : t('Off') }}</span>
+          {{ item.id === 'rules' && !routing ? t('Alerts') : t(item.label) }}<span v-if="item.id === 'rules' && !rulesLoading && !rulesError" class="count">{{ count(rules.length) }}</span><span v-if="item.id === 'unusual' && unusual" class="count">{{ unusual.enabled ? t('On') : t('Off') }}</span>
         </button>
       </div>
 
       <!-- Rules -->
       <section v-if="tab === 'rules'" id="pane-rules" role="tabpanel" aria-labelledby="tab-rules" class="pane">
+        <p v-if="routing" class="muted">{{ t('Alerts include app reports. Spending limits only count and block calls routed through OpenGateway.') }}</p>
         <p v-if="emailOff" class="callout" role="status">
           <span>{{ t('Alert emails are off. These rules work, but email no one.') }}</span>
           <RouterLink v-if="isAdmin" class="card-link" to="/settings">{{ t('Set up email') }}</RouterLink>
@@ -650,7 +665,7 @@ function onRetryUnusual() { void loadUnusual() }
             </span>
           </template>
           <template v-if="isAdmin" #empty>
-            <GwButton variant="outline" @click="onNewCap">{{ t('New spending limit') }}</GwButton>
+            <GwButton v-if="routing" variant="outline" @click="onNewCap">{{ t('New spending limit') }}</GwButton>
           </template>
         </GwTable>
 
@@ -672,11 +687,11 @@ function onRetryUnusual() { void loadUnusual() }
         </section>
 
         <aside class="explain rules-explain" aria-labelledby="count-title">
-          <h2 id="count-title">{{ t('How limits count') }}</h2>
+          <h2 id="count-title">{{ t('How alerts count') }}</h2>
           <ul>
             <li>{{ t('Spend is counted from recorded calls. A day runs from 00:00 to 24:00 UTC.') }}</li>
-            <li>{{ t('Calls already running when a spending limit is reached still finish, so spend can pass a spending limit by their cost.') }}</li>
-            <li>{{ t('A failed try that a provider may have billed is not counted.') }}</li>
+            <li v-if="routing">{{ t('Calls already running when a spending limit is reached still finish, so spend can pass a spending limit by their cost.') }}</li>
+            <li>{{ t('Missing prices do not count toward spend. Estimated costs do.') }}</li>
             <li>{{ t('Each app or caller gets at most one email an hour.') }}</li>
           </ul>
         </aside>
@@ -784,7 +799,7 @@ function onRetryUnusual() { void loadUnusual() }
           </p>
           <p class="sentence" aria-live="polite">
             {{ sentence }}
-            <span v-if="form.kind === 'cap'" class="why">{{ capWhy }}</span>
+            <span v-if="form.kind === 'cap'" class="why">{{ t('Only routed calls count toward this limit.') }} {{ capWhy }}</span>
           </p>
 
           <GwField :label="t('Watch')">
@@ -801,12 +816,16 @@ function onRetryUnusual() { void loadUnusual() }
             </div>
             <template v-if="!form.each">
               <input
-                v-model="form.scopeValue" class="input" :list="`suggest-${form.scopeType}`" autocomplete="off"
+                v-model="form.scopeValue" class="input" autocomplete="off"
                 :aria-label="nameLabel" :placeholder="namePlaceholder"
               />
-              <datalist :id="`suggest-${form.scopeType}`">
-                <option v-for="s in suggestions[form.scopeType] ?? []" :key="s" :value="s" :label="scopeKey ? scopeName(scopeKey, s) : s" />
-              </datalist>
+              <div v-if="recentNames.length && scopeKey" class="suggestions" role="group" :aria-label="t('Recent names')">
+                <button v-for="s in recentNames" :key="s" type="button" class="chip" @click="form.scopeValue = s">
+                  <GwProvider v-if="scopeKey === 'provider'" :provider="s" />
+                  <template v-else>{{ scopeName(scopeKey, s) }}</template>
+                </button>
+              </div>
+              <span v-if="form.scopeType === 'namespace'" class="muted">{{ t('Use the app name to include all features, or app.feature for one feature.') }}</span>
             </template>
           </div>
 
@@ -887,6 +906,8 @@ function onRetryUnusual() { void loadUnusual() }
 </template>
 
 <style scoped>
+.suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.suggestions .chip { max-width: 100%; min-height: 34px; height: auto; white-space: normal; overflow-wrap: anywhere; }
 .pane { display: grid; gap: var(--gap); }
 .title-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .link-text { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

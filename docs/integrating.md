@@ -1,86 +1,107 @@
-# Connect an app and check its AI spend
+# Report AI usage from your app
 
-Start with one server-side feature, such as support chat. You’re done when a request **from that feature** appears in **Calls** under the right app and model.
+Keep your app’s existing AI client and provider credentials. Send OpenGateway a small JSON record **after each provider attempt**. No model or feature registration is required. Your app must still work during a reporting outage.
 
-- **Haven’t installed OpenGateway yet?** [Install it](../README.md#set-it-up-for-your-company) or [install and connect your app with one prompt](../SETUP_PROMPT.md#install-opengateway-and-connect-my-app).
-- **Already finished the wizard?** Reuse its app key. [Check compatibility](compatibility.md) before skipping to step 2.
-- **Joining a team?** Ask your admin for a key limited to your app, the OpenGateway URL and an allowed model choice. Have the key delivered through your team’s secret manager.
+[Install OpenGateway](../README.md#set-it-up-for-your-company) · [Use a coding agent](../SETUP_PROMPT.md#2-connect-my-app) · [Install the developer skill](../README.md#keep-new-ai-calls-covered)
 
-**Using a coding agent?** [Copy the app integration prompt](../SETUP_PROMPT.md#2-connect-my-app) into the repository that makes the AI calls.
+## 1. Create one reporting key per app
 
-## Before switching an existing app
+Sign in as an admin. In **Apps**, choose a stable app name and select **Create reporting key**. Use up to 48 lowercase letters or digits with single hyphens between words. The name `gateway` is reserved. Consider separate names for production and staging.
 
-**Measure the real request path.** OpenGateway adds network and database work before contacting the model. Compare direct and routed requests from your app’s backend using the same model and input. Check time to first token, total response time and error rate. Test with approved costs and keep the previous route available for rollback.
+Store these settings in the app’s **server** environment. Keep secrets out of browsers, mobile packages, source control, chat and logs.
 
-Workers normally run [near the incoming request](https://developers.cloudflare.com/workers/configuration/placement/). Opening the dashboard does not establish where a backend request runs. Check provider availability from the deployed app. For example, [Google lists supported Gemini API regions](https://ai.google.dev/gemini-api/docs/available-regions).
+| Setting | Value |
+| --- | --- |
+| `OPENGATEWAY_URL` | Your OpenGateway URL, such as `https://ai.example.org`. Leave off `/admin` and `/v1`. |
+| `OPENGATEWAY_REPORT_KEY` | The write-only `ogr_…` key shown once. |
 
-Check the [compatibility table](compatibility.md) first. Identify the exact model, routing options, retries and streaming behavior you need to keep. The wizard’s `cheapest` choice is for a first test. It can change an existing app’s model. Keep incompatible routes unchanged and record which requests will be missing from the dashboard.
+A reporting key can submit records for one app. It cannot read data or make model calls. To rotate, create another key for the same app, switch the server secret, confirm a new report and choose **Revoke** on the old key in **Apps**. Disabling the owner also disables their keys.
 
-## 1. Give the feature its own name and limit
+## 2. Add a background report
+
+Instrument the shared server-side AI client. Pass the feature name from each caller. Include jobs, streams and fallbacks. Avoid duplicate hooks at both the caller and client level. OpenGateway already counts [requests routed through it](routing.md).
 
 ### Choose feature names
 
-List the operations you want to compare, including background jobs. Use one stable name per operation. Each name can have up to five dot-separated parts using lowercase letters, digits and hyphens. Reserve the `gateway` root for OpenGateway.
+For an app called `support`, send `chat.reply` or `ticket.summary`. The key supplies `support.` automatically. Keep the label stable when a model changes. Use a separate name for each operation you want to compare. Avoid customer names, dynamic IDs or private information.
 
-- Compare a single product’s features with `support.chat` and `support.summary`.
-- For several products or environments, add a consistent prefix such as `myapp.prod.support.chat` or `myapp.test.support.chat`.
-- Keep model names, customer names, IDs and request text out of labels. A model change should leave the feature’s history together.
-- If one call serves several purposes, assign it to one feature. Separate calls for drafting and reviewing can have separate names.
+### JavaScript example
 
-### Register the feature
+Copy [report-usage.mjs](../skills/opengateway-reporting/references/report-usage.mjs) to your server. This example wraps a non-streaming OpenRouter Chat Completions request on a Worker. It assumes one provider attempt per SDK call. The reporting helper requires HTTPS. Keep your existing client and adapt the fields to your provider. Here `client` is already configured for OpenRouter and `ctx` is the Worker execution context.
 
-In **Access → Apps → Add app**, enter a name. Check the short name under **For engineers**. This is the name you’ll see in reports. Dots group related features.
+```js
+import { reportUsage } from './report-usage.mjs'
 
-| Short name | What it measures |
+export async function reply(client, options, env, ctx) {
+  const request_id = crypto.randomUUID()
+  const started = Date.now()
+  let result
+  let status = 'failed'
+  try {
+    result = await client.chat.completions.create(options)
+    status = 'ok'
+    return result
+  } catch (error) {
+    if (error?.name === 'AbortError') status = 'aborted'
+    throw error
+  } finally {
+    const u = result?.usage
+    const event = {
+      request_id, feature: 'chat.reply', provider: 'openrouter',
+      model: result?.model ?? options.model, status,
+      latency_ms: Date.now() - started, time: Date.now(),
+      input_tokens: u?.prompt_tokens ?? undefined,
+      output_tokens: u?.completion_tokens ?? undefined,
+      cached_tokens: u?.prompt_tokens_details?.cached_tokens ?? undefined,
+      cost_usd: u?.is_byok ? undefined : u?.cost ?? undefined,
+    }
+    ctx.waitUntil(reportUsage(env, event).then(outcome => {
+      if (outcome !== 'delivered') console.warn('Usage delivery', outcome)
+    }))
+  }
+}
+```
+
+For Node, use your app’s background job mechanism with `process.env`. For reliable delivery across restarts, queue the event and monitor failed jobs. The helper retries transient failures twice with a two-second timeout per attempt. It drops additional fields and refuses redirects. It cannot guarantee delivery. Retry **the same event**, never the AI request. Reuse the ID across delivery retries and generate a fresh one for each new provider attempt. A stream produces one event on completion, failure or cancellation. Read final usage once, without delaying or buffering output.
+
+Adapt error handling to your SDK’s cancellation signal. Preserve the original error or cancellation. Send `failed` or `aborted` with known usage and the requested model when a response never arrived. An SDK may hide retries or final stream usage. Record this coverage gap. Skip app-cache hits that make no AI call.
+
+### HTTP contract
+
+Send one object to **POST `/v1/usage`** at your OpenGateway URL. Set `Content-Type: application/json` and `Authorization: Bearer <reporting key>`. Maximum 4 KiB. Use only the fields below. Omit unknown optional values instead of sending nulls or invented zeroes.
+
+| Required field | Value |
 | --- | --- |
-| `support.chat` | Replies to customers |
-| `support.summary` | Ticket summaries |
-| `billing.invoices` | Reading invoices |
+| `request_id` | Random UUID per attempt. Accepts 8–128 letters, digits or `._:-`. |
+| `feature` | Up to four dot-separated parts, 96 characters total. Each part uses lowercase letters or digits with optional single hyphens between words. |
+| `provider` | API service your app contacted, e.g. `openrouter`, `zenmux`, `google`. Up to 48 lowercase letters, digits, hyphens or underscores, starting with a letter or digit. |
+| `model` | Exact returned model, including any prefix. Up to 200 letters, digits or `._:/@+-`, starting with a letter or digit. |
+| `status` | `ok`, `failed` or `aborted`. |
+| `latency_ms` | Provider duration in whole milliseconds, 0–86,400,000. |
 
-Register the parent `support` too if you want a shared budget. A limit on `support` covers both support features. Separate keys let you revoke one feature without disrupting the other.
-
-**Create app and send a test message** creates a key and sends a potentially billable request. Save the key immediately. You only see it once. For an existing app, use **Access → Access keys → New access key** if you need a replacement. Update the app and revoke the old key.
-
-The wizard offers a $20 monthly limit you can edit or leave blank. Apps added later need their own limit. In **Alerts and limits → New spending limit**, check the selected app, amount and period. A spending limit stops new calls once recorded spending reaches it. An alert only notifies you. Calls in progress can take you over. Limits reset on UTC calendar boundaries. [How limits work](budgets-and-alerts.md)
-
-## 2. Change three settings in your app
-
-Use a server-side client that supports **OpenAI Chat Completions** and a custom base URL. If your app requires a different endpoint, keep its existing route until you have tested an adapter. Keep keys out of browsers, mobile builds, source control and chat.
-
-| App setting | What to enter |
+| Optional field | Value |
 | --- | --- |
-| Base URL | Copy **OpenGateway API URL**, including `/v1` exactly once. Example: `https://gateway.example.com/v1` |
-| API key | The app’s **access key** (`gw_…`). Keep the provider key in OpenGateway. |
-| Model | For a new test, copy **Model**. For an existing app, preserve its exact model and [check key restrictions](compatibility.md). |
+| `time` | Completion time in Unix milliseconds, within the last 30 days. Defaults to arrival time. |
+| `input_tokens`, `output_tokens`, `cached_tokens` | Counts from 0 to 2,147,483,647. Include cached reads in input. Only send cached tokens if input is known. |
+| `cost_usd` | Actual USD amount from the provider, 0–1,000,000. For bring-your-own-key pricing, check for separate upstream charges. |
+| `estimated_cost_usd` | Estimate in the same USD range from verified pricing, only if the actual cost is unavailable. Never send both cost fields. |
 
-Save the changes and restart or redeploy the app if it reads settings at startup. A key for one exact app needs no extra headers. For a wildcard or multi-app key, send `X-GW-Namespace` with a registered short name on each request. For example, use `X-GW-Namespace: support.chat`.
-
-**Writing code?** See the [curl, TypeScript and Python examples](../README.md#call-it). The raw endpoint is `POST /v1/chat/completions`. The gateway also has a [native request format](envelope.md).
+Without a cost field, OpenGateway can estimate from both token counts and matching local provider and model prices. A new reporting-only installation may have no prices. In that case send a reliable app estimate or expect **unknown cost**. [How to read the totals](costs.md)
 
 ## 3. Verify a real app request
 
-1. Send one short, non-sensitive message through your app. Note the time. The wizard’s test only confirms the gateway can reach a provider.
-2. As an admin or viewer, open **Calls**. Filter by app and open the new row. Check the time, caller, status, actual model, provider, token counts and cost. A model choice such as `cheapest` can resolve to different models over time.
-3. Open **Overview → Spend by app and model**. Choose the date range and app. Expand a row to see its cost sources, average per call and cached input. **View these calls** opens that exact app, provider, model and time window. Use **Export CSV** in Calls for reconciliation.
-4. Confirm the limit in **Alerts and limits**. If you need email, configure and test the sender in **Settings**.
-
-[Read the cost breakdown](costs.md) · [Add a link in your admin dashboard](operating.md#link-from-your-admin-dashboard)
-
-![Example showing the expanded cost breakdown for eng.code-review](screenshots/spend.jpg)
-
-In this sample, `eng.code-review` sent 226 calls to Claude Sonnet 4.5 through Anthropic. The gateway estimated **$18.65** from usage and prices. Two calls lack complete costs, so the average is hidden. **$0.00 provider reported** means no provider-reported dollars were included in that subtotal. It does not mean the calls were free.
-
-**Reading the amount.** Spend is recorded in USD. Some providers report the charge. Otherwise OpenGateway estimates it from token usage and model prices. Cached tokens are included in input. An incomplete amount can miss charges, including interrupted requests. Check the provider’s invoice for final charges and credit balance. Only traffic routed through this gateway is counted here.
+1. Test with a mock provider first. Deliver the identical report twice and check for HTTP 201 followed by 200 and a single record. Simulate a tracking outage and confirm the AI result is unchanged.
+2. With approval for any cost, use one feature in your app. In **Calls**, check the time, full feature name, provider icon and name, model, status, usage and cost.
+3. Open **Overview → Spend by feature, provider and model** and select **View these calls**. Compare with provider activity. Repeat for each provider and important feature. Set an alert under **Alerts**. Direct calls cannot be stopped by OpenGateway.
 
 ## If the first call fails
 
-| Symptom | First thing to check |
+| Result | Check |
 | --- | --- |
-| No new row | Verify the app loaded the new settings, can reach the gateway and uses Chat Completions. Check `/healthz` at the gateway root. In a container, `localhost` refers to that container. |
-| 401 | Use the app’s active access key. Check whether it expired, was revoked or its owner was disabled. |
-| Missing or disallowed app | Check the short name, key permissions and `X-GW-Namespace` for multi-app keys. |
-| No model available | Check the provider key and active models under **Models**. Use the choice the wizard tested if the key permits it. |
-| Budget exceeded | Read the reset time. Check app, key and shared limits before changing anything. |
-| Timeout or provider error | Inspect **Calls** and the provider’s usage before retrying. The first attempt may have been billed. |
+| No row | Verify `/healthz`, server settings, background job completion, date filters and delivery counters. |
+| 400 or 413 | Check the schema, timestamp, cached tokens and 4 KiB limit. Never send prompts, answers, credentials or raw errors. |
+| 401 | Check the reporting key, active owner and server secret deployment. |
+| 409 | This app reused an ID with different fields. Investigate the collision before retrying. |
+| Timeout or 5xx | Retry the unchanged event with bounded backoff. Track missed deliveries. |
 
-Move one feature at a time. Keep a rollback path. Retire old credentials only after verifying that no direct route or background job still needs them. [Production checks](first-real-run.md)
+[Production checklist](first-real-run.md) · [Admin dashboard link](operating.md#link-from-your-admin-dashboard)

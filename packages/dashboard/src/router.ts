@@ -25,6 +25,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/logs', name: 'logs', component: () => import('./pages/Logs.vue'), meta: { title: 'Calls', nav: { label: 'Calls', icon: 'M3 4h10M3 8h10M3 12h6', group: 'Watch', roles: ['admin', 'viewer'] } } },
   // The page `gw login` opens. Signed in, any role; not in the sidebar.
   { path: '/cli', name: 'cli', component: () => import('./pages/CliApprove.vue'), meta: { title: 'Approve a terminal sign-in' } },
+  { path: '/apps', name: 'apps', component: () => import('./pages/Apps.vue'), meta: { title: 'Apps', nav: { label: 'Apps', icon: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM11.5 9v5M9 11.5h5', group: 'Set up', roles: ['admin'] } } },
   // Models and access. An engineer sees both pages and can change nothing on Models. Only Tokens is theirs on Access.
   { path: '/models', name: 'models', component: () => import('./pages/Models.vue'), meta: { title: 'Models', nav: { label: 'Models', icon: 'M8 1.8l5.2 3v6.4L8 14.2l-5.2-3V4.8zM8 8L2.9 4.9M8 8l5.1-3.1M8 8v6.1', group: 'Set up', roles: ['admin', 'engineer'] } } },
   { path: '/access', name: 'access', component: () => import('./pages/Access.vue'), meta: { title: 'Access', nav: { label: 'Access', icon: 'M10.5 6a2.5 2.5 0 1 1-2.2-2.5A2.5 2.5 0 0 1 10.5 6zM2.5 13.5c.4-2.2 2.2-3.5 4.7-3.5h1.1c2.5 0 4.3 1.3 4.7 3.5M13 4.5v3M14.5 6h-3', group: 'Set up', roles: ['admin', 'engineer'] } } },
@@ -55,7 +56,7 @@ export async function guard(to: RouteLocationNormalized): Promise<string | { pat
   }
   if (to.name === 'signin' || to.name === 'home') return homeFor(state.user.role)
   // Setup is for admins. Anyone else who opens it, from an old bookmark say, goes to their own start page.
-  if (to.name === 'setup' && state.user.role !== 'admin') return homeFor(state.user.role)
+  if ((to.name === 'setup' || to.name === 'apps') && state.user.role !== 'admin') return homeFor(state.user.role)
   return null
 }
 

@@ -318,16 +318,15 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
     </aside>
     </div>
 
-    <GwPanel :open="inviting" :title="added ? t('Added {name}', { name: added.name }) : t('Add a person')" :description="added ? '' : emailDelivery ? t('We email them an invite. They sign in with a code sent to this email, or with single sign-on if it is set up.') : t('They sign in with a code sent to this email, or with single sign-on if it is set up.')" @close="onInviteClose">
+    <GwPanel :open="inviting" :title="added ? t('Added {name}', { name: added.name }) : t('Add a person')" :description="added ? '' : emailDelivery ? t('We email them an invite. They sign in with a code sent to this email, or with single sign-on if it is set up.') : t('Email is off. New members need single sign-on or a sender configured in Settings → Email.')" @close="onInviteClose">
       <div v-if="added" class="panel-form">
         <p v-if="added.invite === 'sent'" class="invite-sent" role="status">{{ t('Invite emailed to {email}. It tells them where to sign in.', { email: added.email }) }}</p>
         <p v-else-if="added.invite === 'failed'" class="form-error" role="alert">{{ t('The invite email did not go out. Send them this message yourself. The server log says why.') }}</p>
-        <p v-else>{{ t('Email is not set up, so send them this message yourself.') }}</p>
-        <template v-if="added.invite !== 'sent'">
+        <p v-else>{{ t('Member added. Enable email in Settings → Email, then resend the invite. If you use single sign-on, share the OpenGateway URL privately.') }}</p>
+        <template v-if="added.invite === 'failed'">
           <p class="message-box">{{ added.message }}</p>
           <div class="form-actions"><GwCopy :text="added.message" :label="t('Copy message')" /></div>
         </template>
-        <p v-if="added.invite === 'off'" class="muted">{{ t('Email is not set up, so their sign-in code is printed in the server log. On Cloudflare: Workers & Pages, then your Worker, then Logs. On Docker: docker compose logs gateway.') }}</p>
         <p v-if="added.grantError" class="form-error" role="alert">{{ t('Their access key limits were not saved. Open them in the list to set them.') }} {{ added.grantError.message }}</p>
         <div class="form-actions"><GwButton variant="primary" @click="onInviteClose">{{ t('Done') }}</GwButton></div>
       </div>

@@ -1,4 +1,6 @@
-# Can I connect my existing app?
+# Can I route my existing app through OpenGateway?
+
+For [usage reporting](integrating.md), keep your existing SDK and API endpoint. Send usage after each provider attempt from your server. The compatibility restrictions below apply only to [optional routing](routing.md).
 
 Start with a server-side feature that sends text through Chat Completions. Keep its current route available while you test. A successful response alone cannot tell you whether provider routing stayed the same.
 
@@ -9,7 +11,7 @@ Start with a server-side feature that sends text through Chat Completions. Keep 
 | A specific upstream vendor | Pinning a model does not pin the company serving it behind a router. OpenRouter’s `provider` object is **not forwarded**. Keep the existing route if this matters. |
 | Tools, structured output or reasoning | Compare outgoing requests and responses for the actual adapter and model. The gateway accepts `reasoning_effort` but drops the separate `reasoning` object. |
 | Streaming and retries | Test cancellation and late errors. A gateway tier can fall back before the first byte. Keep one retry policy and inspect a timeout before resending a potentially paid request. |
-| Responses API, embeddings, image generation, speech or realtime audio | The gateway has no direct equivalents for those endpoints. Leave those calls on their existing paths and list them as untracked. |
+| Responses API, embeddings, image generation, speech or realtime audio | The gateway has no direct equivalents for those endpoints. Keep those calls on their existing paths and report their usage separately. |
 | Browser, mobile or extension code | Route through your own authenticated backend. Never ship an app key in client code. |
 
 ## What gets forwarded
@@ -28,7 +30,7 @@ Other top-level options can be silently ignored. Compare the fields your applica
 
 1. Record the existing model, required options, latency, cache behavior and who owns retries. Use the same test inputs before and after.
 2. Route one feature behind a switch. Test success, failure, cache hits, timeouts and fallback locally. Confirm that one attempt does not become two paid calls.
-3. With approval, [verify one app request](integrating.md#3-verify-a-real-app-request). Compare the model and cost with provider activity. Keep a list of tested features and uncovered routes.
+3. With approval, [verify one app request](routing.md#3-verify-a-real-app-request). Compare the model and cost with provider activity. Keep a list of tested features and uncovered routes.
 4. If behavior differs, restore the previous route for **future** requests. Never replay a timed-out call just to see whether it worked.
 
-The [local coding tool importer](local-usage.md) is separate from gateway traffic. There is no general API for recording arbitrary direct-provider calls after the fact. Those calls cannot be included in gateway app totals or protected by its caps.
+The [local coding tool importer](local-usage.md) is separate from gateway traffic. For direct provider calls, [send usage reports](integrating.md) to include them in dashboard totals. Caps apply only to routed calls.

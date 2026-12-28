@@ -2,25 +2,30 @@
 
 For anyone who reads the dashboard at `/admin`. This page covers the parts that are not obvious from the screen: the Overview page, Ask and reports, the language, and the theme.
 
+## Apps and Calls
+
+An admin can [connect a server](integrating.md) and revoke its reporting key under **Apps**. One key covers new features and models automatically once the app sends their usage. Open **Calls** to check individual attempts. Provider names and icons identify the service the app contacted. A model prefix can name a different company. Reported usage comes from the app, so reconcile it with your provider.
+
 ## Overview
 
 The Overview page answers "what did we spend, and where did it go?" for one date range.
 
 - **Totals.** Spend for the range, and calls with how many were blocked.
 - **Vs previous.** Each total shows its change against the range of the same length just before it. Seven days are compared with the seven days before them. Turn it off with the **Vs previous** switch.
-- **Highlights.** Boxed cells name the largest changes, for example an error rate that went up, or one model that takes most of the spend. A cell appears only when there is something to say. With no limit on total spend, a line under Spend links to set one.
+- **Highlights.** Boxed cells name the largest changes, for example an error rate that went up, or one model that takes most of the spend. A cell appears only when there is something to say. Limits apply only to routed traffic.
 - **Usage over time.** A line of spend or calls per day (or per hour on a short range). A dashed line shows the previous range.
-- **By app.** One line per app, or bars side by side per day. The chart names the eight apps with the most spend. The rest are added up as "N more apps".
-- **Spend by app and model.** Each row groups one exact app, provider and model for the selected filters. Expand it for recorded USD, the portion reported by the provider, the portion estimated from prices, and average cost per call. Cached input tokens are already included in input. **Incomplete** means at least one call has a partial or unknown cost. The total includes known amounts and the average is hidden. Estimates and missing charges can differ from the provider invoice. Choose **View these calls** to open the matching time window in Calls. Use **Next** for lower-spend combinations.
-- **Rank lists.** Apps, callers (people, and apps or features with their owner), and models, by spend.
+- **By feature.** Compare a feature’s spending or call count over time with other features.
+- **Spend by feature, provider and model.** Each row groups one exact app, provider and model for the selected filters. Expand it for recorded USD, the amount supplied as an actual charge, the portion estimated from prices, and average cost per call. Cached input tokens are already included in input. **Incomplete** means at least one call has a partial or unknown cost. The total includes known amounts and the average is hidden. Estimates and missing charges can differ from the provider invoice. Choose **View these calls** to open the matching time window in Calls. Use **Next** for lower-spend combinations.
+- **Reporting apps.** See each app’s total across all its reported features and providers. Routed calls are excluded from this list.
+- **Apps and features.** Select a row to highlight the feature in the chart. A dash means a token count was unavailable. A value prefixed with ≥ is a lower bound when some calls lack token counts.
 
 Filters are stored in the address, so a link to the page shows the same view.
 
-Every page you opened stays in memory, so going back to it is instant. The page on screen fetches newer numbers when you come back to it, when the browser tab comes back into view, and every 60 seconds. It skips that while you have unsaved changes in a form.
+OpenGateway clears the one-time reporting key when you leave Apps. The page on screen fetches newer numbers when you come back to it, when the browser tab comes back into view, and every 60 seconds. It skips that while you have unsaved changes in a form.
 
 ## Ask and reports
 
-**Ask** is on every page: the Ask button at the bottom of the sidebar (on a phone, the icon in the top bar), or the `/` key. It opens a panel on the right. Ask a question about spend, calls, apps, people or models, for any date range. The answer is short, with a chart or a table when that helps. Under each answer: the model, the cost, the date range, and the filters it used. When the dates in the question were not clear, the answer says it covers the last 30 days. A name that matches nothing gets a plain "no app named ..." answer.
+With routing configured, you can use **Ask** from the Ask button at the bottom of the sidebar (on a phone, the icon in the top bar), or the `/` key. It opens a panel on the right. Ask a question about spend, calls, apps, people or models, for any date range. The answer is short, with a chart or a table when that helps. Under each answer: the model, the cost, the date range, and the filters it used. When the dates in the question were not clear, the answer says it covers the last 30 days. A name that matches nothing gets a plain "no app named ..." answer.
 
 **Generate report** on the Overview page writes a longer report on the page's numbers into the same panel: what changed against the previous range, where the money goes, and what to check next. Follow-up questions go below it.
 

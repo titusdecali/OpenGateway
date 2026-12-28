@@ -34,7 +34,7 @@ const ORDER: StepId[] = ['claim', 'key', 'models', 'app']
 export const PROVIDER_NAMES: Record<string, string> = {
   openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google', zenmux: 'ZenMux', fake: 'Fake provider (dev only)',
 }
-export const providerName = (id: string) => PROVIDER_NAMES[id] ?? id
+export const providerName = (id: string) => Object.hasOwn(PROVIDER_NAMES, id) ? PROVIDER_NAMES[id]! : id
 
 /** Where each provider hands out API keys. A provider with no page here shows no link. */
 export const KEY_PAGES: Record<string, string> = {
@@ -124,7 +124,7 @@ export async function loadSetupInput(state: GatewayState, now = Date.now()): Pro
     api<{ models: CatalogModel[] }>('/models'),
     api<Page<Namespace>>('/namespaces', { query: { limit: WIZARD_PAGE } }),
     api<Page<GatewayToken>>('/tokens', { query: { limit: WIZARD_PAGE } }),
-    api<{ rows: LogRow[] }>('/logs', { query: { status: 'ok', limit: 1, from: now - CALL_LOOKBACK_MS } }),
+    api<{ rows: LogRow[] }>('/logs', { query: { status: 'ok', source: 'routed', limit: 1, from: now - CALL_LOOKBACK_MS } }),
   ])
   return { state, keys: keys.items, models: models.models, namespaces: namespaces.items, tokens: tokens.items, answeredCalls: logs.rows }
 }

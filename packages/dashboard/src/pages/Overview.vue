@@ -5,11 +5,12 @@ import { api, ApiError } from '../api'
 import { askReport, canAsk } from '../ask'
 import GwAttemptTrail from '../components/GwAttemptTrail.vue'
 import GwFilters from '../components/GwFilters.vue'
-import GwProviderIcon from '../components/GwProviderIcon.vue'
+import GwProvider from '../components/GwProvider.vue'
+import { providerName } from '../setup-state'
 import GwShell from '../components/GwShell.vue'
 import type { AlertRule } from '../alert-text'
 import { delta, highlights, linePoints, spanText, type Delta } from '../compare'
-import { apiQuery, fromQuery, rangeText, toQuery } from '../filters'
+import { apiQuery, fromQuery, hasScope, rangeText, toQuery } from '../filters'
 import { count, DASH, money, shortDate, shortTime } from '../format'
 import { t } from '../i18n'
 import { actorName, appLabel, INSIGHTS_NAMESPACE, loadAgentOwners, LOCAL_USAGE_LINES, loadPeople, matchedCalls, shownError, type LogDetail, type Person, type LogPage, type Overview } from '../reports'
@@ -67,6 +68,7 @@ const loadedAt = ref(0)
 let loadId = 0
 
 const compare = ref(true)
+const routing = computed(() => session.state?.routingEnabled !== false)
 const isAdmin = computed(() => session.state?.user?.role === 'admin')
 const chartKind = ref<'line' | 'namespace'>('line')
 const namespaceShape = ref<'lines' | 'bars'>('lines')
@@ -141,24 +143,24 @@ async function loadFailures(query: Record<string, string>, id: number, quiet: bo
 }
 
 async function loadLookups() {
-  const [p, a] = await Promise.all([loadPeople(), loadAgentOwners()])
+  const [p, a] = await Promise.all([loadPeople(), routing.value ? loadAgentOwners() : new Map<string, string>()])
   people.value = p
   agentOwners.value = a
 }
 
-// ---- spending limit: an admin with no enabled limit on the whole gateway is told so (the line sits under total spend) ----
+// Offer monitoring to admins without a global alert.
 /** null until loaded, and for viewers: the line never shows on a guess. */
-const hasCap = ref<boolean | null>(null)
-async function loadCaps() {
+const hasAlert = ref<boolean | null>(null)
+async function loadAlerts() {
   if (!isAdmin.value) return
   try {
     const { rules } = await api<{ rules: AlertRule[] }>('/alert-rules')
-    hasCap.value = rules.some((r) => r.enabled && r.kind === 'cap' && r.scopeType === 'all')
+    hasAlert.value = rules.some((r) => r.enabled && r.kind === 'alert' && r.scopeType === 'all')
   } catch {
-    hasCap.value = null
+    hasAlert.value = null
   }
 }
-const newCapLink = { path: '/alerts', query: { rule: 'new', kind: 'cap', scope: 'all' } }
+const newAlertLink = { path: '/alerts', query: { rule: 'new', kind: 'alert', scope: 'all' } }
 
 // The page is kept when the person leaves it (App.vue). A new filter reads again at once; a kept
 // page that is not on screen does not follow other pages' queries.
@@ -166,7 +168,7 @@ watch(() => route.query, () => { if (route.path === OVERVIEW_PATH) void load() }
 
 function onFirst() {
   void load()
-  void loadCaps()
+  void loadAlerts()
   void loadLookups()
 }
 
@@ -181,7 +183,7 @@ function onAgain() {
   pushStatus()
   if (loading.value) return
   void load(true)
-  void loadCaps()
+  void loadAlerts()
 }
 onShow(onFirst, onAgain)
 
@@ -296,7 +298,7 @@ function change(now: number, was: number, riseIsBad: boolean): Change {
 // delta on the matched-calls figure could not compare the same thing on both sides (r11-opus 3).
 const changes = computed(() => {
   const a = totals.value, b = before.value
-  if (!a || !b) return null
+  if (!a || !b || a.unknown || b.unknown) return null
   return { spend: change(a.spend, b.spend, true) }
 })
 const ARROW = { up: '▲', down: '▼', flat: '' } as const
@@ -351,7 +353,7 @@ const moreNamespaces = computed(() => Math.max(0, namespaceOrder.value.length - 
 
 // ---- the lists ----
 const namespaceRows = computed<RankRow[]>(() => (data.value?.topNamespaces ?? []).map((r, i) => ({
-  key: r.namespace, label: appLabel(r.namespace), spend: r.spend, calls: r.calls,
+  key: r.namespace, label: appLabel(r.namespace), unknown: r.unknown, spend: r.spend, calls: r.calls,
   // The same colour as in the chart by namespace; past the 8 named ones, the chart's "more" grey.
   colour: i < SERIES_NAMESPACES ? `var(--cat-${i + 1})` : 'var(--chart-2)',
 })))
@@ -364,9 +366,13 @@ const reportsNote = computed(() => (namespaceRows.value.some((r) => r.key === IN
 const actorRows = computed<RankRow[]>(() => (data.value?.topActors ?? []).map((r) => {
   const owner = agentOwners.value.get(r.actor)
   const sub = owner === undefined ? undefined : t('owned by {owner}', { owner: actorName(owner, people.value) ?? owner })
-  return { key: r.actor, label: actorName(r.actor, people.value) ?? r.actor, spend: r.spend, calls: r.calls, sub }
+  return { key: r.actor, label: actorName(r.actor, people.value) ?? r.actor, unknown: r.unknown, spend: r.spend, calls: r.calls, sub }
 }))
-const modelRows = computed<RankRow[]>(() => (data.value?.topModels ?? []).map((r) => ({ key: r.model, label: r.model, spend: r.spend, calls: r.calls })))
+const reportedApps = computed<RankRow[]>(() => (data.value?.reportedApps ?? []).map(r => ({ ...r, label: r.key })))
+const providerRows = computed<RankRow[]>(() => (data.value?.providers ?? [])
+  .filter(p => p.calls > 0)
+  .map(p => ({ key: p.provider, label: providerName(p.provider), spend: p.spend, calls: p.calls, unknown: p.unknown })))
+const modelRows = computed<RankRow[]>(() => (data.value?.topModels ?? []).map((r) => ({ key: r.model, label: r.model, unknown: r.unknown, spend: r.spend, calls: r.calls })))
 
 function onChoose(key: string) {
   chosen.value = key
@@ -413,7 +419,7 @@ const now = Date.now()
         </div>
         <div class="page-actions">
           <RouterLink class="btn btn-ghost" :to="{ path: '/logs', query: logsQuery }">{{ t('View these calls') }} <span aria-hidden="true">→</span></RouterLink>
-          <button v-if="canAsk()" type="button" class="btn btn-primary" @click="onReport">{{ t('Generate report') }}</button>
+          <button v-if="routing && canAsk()" type="button" class="btn btn-primary" @click="onReport">{{ t('Generate report') }}</button>
         </div>
       </div>
     </div>
@@ -429,6 +435,12 @@ const now = Date.now()
       <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
     </div>
 
+    <div v-else-if="empty && !localLines.length" class="card connect">
+      <h2>{{ t('No calls in this range.') }}</h2>
+      <p class="muted">{{ hasScope(filters) ? t('No calls match these filters.') : t('When an app reports usage, you’ll see spending by feature, provider and model here.') }}</p>
+      <RouterLink v-if="hasScope(filters)" class="btn btn-ghost" to="/overview">{{ t('Clear filters') }}</RouterLink>
+      <RouterLink v-else-if="isAdmin" class="btn btn-primary" to="/apps">{{ t('Connect an app') }}</RouterLink>
+    </div>
     <template v-else>
       <div class="grid first">
         <section class="card headline" :aria-label="t('Totals')" :aria-busy="loading && !data ? true : undefined">
@@ -441,14 +453,14 @@ const now = Date.now()
               <span aria-hidden="true">{{ ARROW[changes.spend.dir] }}</span> {{ changeText(changes.spend) }} <span class="vs">{{ spendBeforeText }}</span>
             </span>
             <span v-if="totals && totals.spend > 0 && totals.reported != null" class="note">
-              {{ t('{reported} provider reported · {estimated} estimated', { reported: money(totals.reported), estimated: money(totals.estimated) }) }}
+              {{ t('{reported} reported · {estimated} estimated', { reported: money(totals.reported), estimated: money(totals.estimated) }) }}
             </span>
             <span v-if="totals?.unknown" class="note">{{ t('Cost unavailable for {n} calls. Actual charges may be higher.', { n: count(totals.unknown) }) }}</span>
             <span v-if="data && data.ruleChecks.spend > 0" class="note">
               {{ ruleChecksNote }}
             </span>
-            <p v-if="hasCap === false" class="no-cap">
-              {{ t('No limit on total spend.') }} <RouterLink class="card-link" :to="newCapLink">{{ t('Set one') }}</RouterLink>
+            <p v-if="hasAlert === false" class="no-cap">
+              <RouterLink class="card-link" :to="newAlertLink">{{ t('Set a spending alert') }}</RouterLink>
             </p>
           </div>
           <p v-if="empty" class="finding">{{ t('No calls match these filters.') }}</p>
@@ -457,7 +469,7 @@ const now = Date.now()
               <span class="kpi-label">{{ t('Calls') }}</span>
               <span class="kpi-body">
                 <span v-if="matchedCallsCount !== null" class="kpi-value num">{{ count(matchedCallsCount) }}</span><span v-else class="skeleton value-bar" />
-                <span v-if="totals" class="kpi-caption">{{ t('{n} blocked', { n: count(totals.rejected) }) }}</span>
+                <span v-if="totals?.rejected" class="kpi-caption">{{ t('{n} blocked', { n: count(totals.rejected) }) }}</span>
               </span>
             </li>
             <template v-if="!empty">
@@ -486,7 +498,7 @@ const now = Date.now()
               </div>
               <div class="segmented" role="group" :aria-label="t('Chart')">
                 <button type="button" class="seg" :class="{ selected: chartKind === 'line' }" value="line" :aria-pressed="chartKind === 'line'" @click="onChartKind">{{ t('Over time') }}</button>
-                <button type="button" class="seg" :class="{ selected: chartKind === 'namespace' }" value="namespace" :aria-pressed="chartKind === 'namespace'" @click="onChartKind">{{ t('By app') }}</button>
+                <button type="button" class="seg" :class="{ selected: chartKind === 'namespace' }" value="namespace" :aria-pressed="chartKind === 'namespace'" @click="onChartKind">{{ t('By feature') }}</button>
               </div>
               <!-- inline, after the controls: an absolute mark here would sit on top of the segmented
                    control (BUILD.md's fix to A/mockup.html's own §8 collision) -->
@@ -511,13 +523,15 @@ const now = Date.now()
 
       <h2 class="visually-hidden">{{ t('Who spent it') }}</h2>
       <div class="grid lists">
-        <RankList index=".03" :title="t('Apps')" :note="reportsNote" :rows="namespaceRows" :by="'spend'" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
-        <RankList index=".04" :title="t('Who called')" :title-hint="t('A person or an app\'s access key.')" :rows="actorRows" :by="'spend'" :loading="loading && !data" />
-        <RankList index=".05" :title="t('Models')" :rows="modelRows" :by="'spend'" :loading="loading && !data" icons />
+        <RankList v-if="reportedApps.length" :title="t('Reporting apps')" :rows="reportedApps" by="spend" :loading="loading && !data" />
+        <RankList index=".03" :title="t('Apps and features')" :note="reportsNote" :rows="namespaceRows" :by="'spend'" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
+        <RankList index=".04" :title="t('Providers')" :rows="providerRows" by="spend" :loading="loading && !data" icons />
+        <RankList v-if="routing && !reportedApps.length" :title="t('Who called')" :title-hint="t('A person or an app\'s access key.')" :rows="actorRows" :by="'spend'" :loading="loading && !data" />
+        <RankList index=".05" :title="t('Models')" :rows="modelRows" :by="'spend'" :loading="loading && !data" />
       </div>
 
-      <details class="more-panels" :open="moreOpen" @toggle="onMoreToggle">
-        <summary>{{ moreOpen ? t('Hide failures and providers') : t('Show failures and providers') }}</summary>
+      <details v-if="routing || failures?.length || failuresError || localLines.length" class="more-panels" :open="moreOpen" @toggle="onMoreToggle">
+        <summary>{{ moreOpen ? t('Show less') : t('Show more') }}</summary>
 
         <div class="grid third">
           <section class="card failed">
@@ -538,14 +552,15 @@ const now = Date.now()
               <li v-for="f in failures" :key="f.id">
                 <RouterLink class="fail" :to="failedLink(f)">
                   <span class="line1"><span class="ns">{{ f.namespace === null ? DASH : appLabel(f.namespace) }}</span><span class="when num">{{ shortTime(f.time, now) }}</span></span>
-                  <GwAttemptTrail :attempts="f.attempts" compact />
+                  <GwAttemptTrail v-if="f.attempts.length" :attempts="f.attempts" compact />
+                  <span v-else-if="f.provider" class="with-icon"><GwProvider :provider="f.provider" />{{ f.model }}</span>
                 </RouterLink>
               </li>
             </ol>
           </section>
 
           <!-- Trivial with fewer than 2 providers called: a single row has nothing to compare (r10-opus 5). -->
-          <section v-if="data && data.providers.length >= 2" class="card providers">
+          <section v-if="routing && data && data.providers.length >= 2" class="card providers">
             <header class="card-head"><h2 class="card-title">{{ t('Errors and backups by provider') }}</h2><span class="card-index">.07</span></header>
             <table class="table">
               <caption class="visually-hidden">{{ t('Errors and backups by provider') }}</caption>
@@ -554,7 +569,7 @@ const now = Date.now()
               </thead>
               <tbody>
                 <tr v-for="p in data.providers" :key="p.provider">
-                  <td><RouterLink class="plain-link with-icon" :to="providerLink(p.provider)"><GwProviderIcon :name="p.provider" />{{ p.provider }}</RouterLink></td>
+                  <td><RouterLink class="plain-link with-icon" :to="providerLink(p.provider)"><GwProvider :provider="p.provider" /></RouterLink></td>
                   <td class="n num">{{ count(p.calls) }}<span class="sub">{{ t('{rate} errors', { rate: pct(p.errorRate) }) }}</span></td>
                   <td class="n num">{{ count(p.failedAttempts) }}<span class="sub">{{ pct(p.attemptFailureRate) }}</span></td>
                   <td class="n num">{{ count(p.fallbacks) }}<span class="sub">{{ pct(p.fallbackRate) }}</span></td>
@@ -562,7 +577,7 @@ const now = Date.now()
               </tbody>
               <tfoot>
                 <tr>
-                  <th scope="row">{{ t('All answered calls') }}</th>
+                  <th scope="row">{{ t('Total') }}</th>
                   <td class="n num">{{ count(providerTotals.calls) }}</td>
                   <td class="n num">{{ count(providerTotals.failedAttempts) }}</td>
                   <td class="n num">{{ count(providerTotals.fallbacks) }}</td>
@@ -618,6 +633,7 @@ const now = Date.now()
 </template>
 
 <style scoped>
+.connect { display: grid; gap: 12px; justify-items: start; margin-top: 20px; }
 /* .page-head, .page-head-row, .page-actions, .filters-row: shared rules in styles/app.css. */
 .stale { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; color: var(--muted); }
 .load-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; }
@@ -695,6 +711,7 @@ const now = Date.now()
   .local-panel .sub.phone { display: block; }
 }
 .grid.lists > * { grid-column: span 4; }
+.grid.lists:has(> :nth-child(4)) > * { grid-column: span 6; }
 .grid.third > * { grid-column: span 6; }
 /* a hidden provider card (r10-opus 5) can leave "Recent failed calls" alone in the row */
 .grid.third > *:only-child { grid-column: 1 / -1; }
@@ -732,7 +749,7 @@ tfoot th { text-align: left; font-size: 14px; color: var(--text); }
   /* full width: Calls and the notes sit in one row of cells */
   .kpi-strip { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
   .kpi-cell:last-child:nth-child(odd) { grid-column: auto; }
-  .grid.lists > *, .grid.third > *, .local-panel, .local-note { grid-column: 1 / -1; }
+  .grid.lists > *, .grid.lists:has(> :nth-child(4)) > *, .grid.third > *, .local-panel, .local-note { grid-column: 1 / -1; }
 }
 @media (max-width: 860px) {
   /* folded by default (r10-opus 7); :open is forced above 860px from script, not by this rule.

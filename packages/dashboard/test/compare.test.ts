@@ -55,7 +55,7 @@ describe('highlights', () => {
       totals: totals({ spend: 20, spendWithoutRuleChecks: 20, calls: 200, errors: 9, rejected: 1, fallbacks: 3 }),
       topModels: [{ model: 'anthropic/claude-sonnet-4-5', spend: 15, calls: 10 }],
       topNamespaces: [{ namespace: 'eng', spend: 18, calls: 10 }],
-      providers: [{ provider: 'anthropic', calls: 1, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 2, attemptFailureRate: 0.021 }],
+      providers: [{ provider: 'anthropic', spend: 0, unknown: 0, calls: 1, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 2, attemptFailureRate: 0.021 }],
       previous: { from: 0, to: 0, totals: totals({ spend: 10, calls: 200, errors: 2 }), series: [] },
     }))
     expect(h).toHaveLength(4)

@@ -1,6 +1,6 @@
 # Deploy on Railway
 
-For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+For a new installation, run `pnpm setup:admin` privately at the repository root. Set `GW_OWNER_EMAIL` and `GW_OWNER_PASSWORD_HASH` from `.env.opengateway-admin` as host secrets. [Add email](../email.md) for recovery and spending alerts.
 
 Railway builds the repository's Dockerfile and runs it next to a Railway Postgres database.
 
@@ -19,6 +19,7 @@ Railway builds the repository's Dockerfile and runs it next to a Railway Postgre
    | Name | Value |
    |---|---|
    | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (a reference to the database service; use the service's real name) |
+   | `GW_OWNER_EMAIL`, `GW_OWNER_PASSWORD_HASH` | the two values from `.env.opengateway-admin` |
    | `GW_MASTER_KEY` | the output of `openssl rand -base64 32` |
    | `PUBLIC_URL` | the public address Railway gives, such as `https://your-service.up.railway.app` |
 
@@ -39,7 +40,7 @@ In the service's Variables. Railway keeps them encrypted and does not show them 
 curl https://your-service.up.railway.app/healthz
 ```
 
-Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
+Expected `{"ok":true}`. Open `/admin` and sign in with your admin email and password. [Test recovery](../email.md#verify-it-works) if you enabled email.
 
 ## Not run here
 

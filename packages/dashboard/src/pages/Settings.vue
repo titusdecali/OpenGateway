@@ -60,7 +60,7 @@ async function load(quiet = false) {
 // values only when a form opens.
 onShow(() => {
   void load()
-  if (isAdmin.value) void loadInsights()
+  if (isAdmin.value && session.state?.routingEnabled !== false) void loadInsights()
 }, () => { void load(true) })
 
 const senderText = computed(() => {
@@ -251,7 +251,7 @@ function onRetry() {
       </template>
 
       <hr v-if="isAdmin && !loadError" class="rule-pair" />
-      <section v-if="isAdmin" class="settings-row" aria-labelledby="s-insights">
+      <section v-if="isAdmin && session.state?.routingEnabled !== false" class="settings-row" aria-labelledby="s-insights">
         <div class="label-col">
           <h2 id="s-insights">{{ t('Reports and Ask') }}</h2>
           <p>{{ insightsText[0] }}<code class="mono">gateway.insights</code>{{ insightsText[1] }}</p>

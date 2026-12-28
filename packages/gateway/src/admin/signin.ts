@@ -7,7 +7,7 @@ import { hashToken } from '../tokens'
 import { verifyPassword } from './password'
 import { normalizeCode, normalizeEmail, randomCode, randomValue } from './session'
 
-// One-time codes: the setup code for the first admin, and sign-in codes sent by email.
+// One-time sign-in codes sent by email.
 // Every code is stored as a hash. Limits are counted from rows, so they hold with more than one server.
 
 /**
@@ -73,92 +73,21 @@ export const MAX_UNKNOWN_LOGGED = 1000
 type CodeDeps = Pick<Deps, 'db' | 'now'>
 
 const signinHash = (email: string, code: string) => hashToken(`signin:${email}:${code}`)
-const setupHash = (email: string, code: string) => hashToken(`owner:${email}:${code}`)
 
-/** True while no user exists. The gateway then offers the setup flow and nothing else. */
+/** An empty database has no sign-in until the operator provisions an administrator. */
 export async function needsSetup(db: Db): Promise<boolean> {
   const row = await db.selectFrom('users').select((eb) => eb.fn.countAll().as('n')).executeTakeFirst()
   return Number(row?.n ?? 0) === 0
 }
 
-type OwnerDeps = Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'ownerEmail' | 'localSetupKey'>
-
-// Share timing and a masked reminder across tabs. Never publish the full recipient or the code.
-export async function setupDelivery(deps: OwnerDeps) {
-  const email = normalizeEmail(deps.ownerEmail ?? '')
-  const [local, domain] = email.split('@')
-  const hint = local?.slice(0, 1) + '•••@' + domain?.slice(0, 1) + '•••' + (domain?.slice(domain.lastIndexOf('.')) ?? '')
-  const now = deps.now()
-  const recent = await deps.db.selectFrom('login_codes').select(['created_at', 'expires_at', 'used_at'])
-    .where('purpose', '=', 'setup').where('email', '=', email)
-    .where('created_at', '>', now - HOUR_MS).orderBy('created_at', 'desc').execute()
-  const active = recent.find(row => row.used_at === null && row.expires_at > now)
-  const minute = recent[0] ? recent[0].created_at + 60_000 - now : 0
-  const limit = recent[MAX_CODES_PER_HOUR - 1]
-  const hour = limit ? limit.created_at + HOUR_MS - now : 0
-  return { hint, retrySeconds: Math.ceil(Math.max(0, minute, hour) / 1000),
-    validSeconds: active ? Math.ceil((active.expires_at - now) / 1000) : 0 }
-}
-
-/** The visitor must supply the address the installer already selected. */
-export async function requestOwnerCode(deps: OwnerDeps, typed: string, client: string): Promise<void> {
-  const email = normalizeEmail(deps.ownerEmail ?? '')
-  const sender = deps.email
-  if (!email || !sender || !deps.emailFrom || deps.localSetupKey) {
-    throw fail('invalid_input', 'Administrator email delivery is not configured.', 'Set GW_OWNER_EMAIL and a working email sender on the host.')
-  }
-  const key = 'setup-address:' + client
-  if (await countWrongTries(deps, key) >= MAX_WRONG_TRIES) {
-    throw fail('rate_limited', 'Too many incorrect addresses.', 'Wait ten minutes and check the address with your installer.')
-  }
-  if (normalizeEmail(typed) !== email) {
-    await noteWrongTry(deps, key)
-    throw fail('invalid_input', 'This email does not match the first administrator address.', 'Ask the person or AI agent that installed OpenGateway which address they configured.')
-  }
-  const now = deps.now()
-  const delivery = await setupDelivery(deps)
-  if (delivery.retrySeconds > 0) {
-    throw fail('rate_limited', 'Please wait before requesting another setup code.', 'Use the latest code if one arrived.')
-  }
-  const code = randomCode()
-  const shown = `${code.slice(0, 4)}-${code.slice(4)}`
-  const hash = await setupHash(email, code)
-  // Reserve the send slot before calling the provider. A failed send still counts.
-  await deps.db.insertInto('login_codes').values({ code_hash: hash, email, purpose: 'setup', data: null,
-    created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: now }).execute()
-  try {
-    await sender.send({ from: deps.emailFrom, to: [email], subject: '[OpenGateway] Verify the first administrator',
-      ...renderEmail({
-        kicker: 'FIRST ADMINISTRATOR', title: 'Verify your owner email',
-        blocks: [{ kind: 'code', value: shown },
-          { kind: 'note', text: `Your setup code is ${shown}. It expires in 10 minutes. Enter it only on the gateway you deployed. Never share it.` }],
-        footer: { host: null, recipient: email, reason: 'Ignore this email if you did not request it.' },
-      }) })
-  } catch {
-    throw fail('email_failed', 'The setup email could not be sent.', 'Check your sender and verified recipients on the host. Retry in one minute.')
-  }
-  await deps.db.updateTable('login_codes').set({ used_at: now }).where('purpose', '=', 'setup').where('used_at', 'is', null).execute()
-  await deps.db.updateTable('login_codes').set({ used_at: null }).where('code_hash', '=', hash).execute()
-}
-
-export async function useSetupCode(deps: OwnerDeps, address: string, typed: string): Promise<boolean> {
-  if (deps.localSetupKey) {
-    const expected = await hashToken(deps.localSetupKey)
-    const actual = await hashToken(typed)
-    let diff = 0
-    for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i)
-    return diff === 0
-  }
-  const email = normalizeEmail(address)
-  if (!deps.email || !deps.emailFrom || email !== normalizeEmail(deps.ownerEmail ?? '')) return false
-  if (await countWrongTries(deps, 'owner') >= MAX_WRONG_TRIES) return false
-  const r = await deps.db.updateTable('login_codes').set({ used_at: deps.now() })
-    .where('purpose', '=', 'setup').where('email', '=', email)
-    .where('code_hash', '=', await setupHash(email, normalizeCode(typed)))
-    .where('used_at', 'is', null).where('expires_at', '>', deps.now()).executeTakeFirst()
-  if (Number(r.numUpdatedRows) > 0) return true
-  await noteWrongTry(deps, 'owner')
-  return false
+// Only the explicitly configured loopback development server accepts this test fixture.
+export async function localSetupMatches(key: string | undefined, typed: string): Promise<boolean> {
+  if (!key) return false
+  const expected = await hashToken(key)
+  const actual = await hashToken(typed)
+  let diff = 0
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i)
+  return diff === 0
 }
 
 // Wrong password tries and wrong code tries are counted apart, each per email AND client address. A stranger's
@@ -205,10 +134,13 @@ export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | '
   const email = normalizeEmail(typedEmail)
   // All of it runs in the background, so a known and an unknown email answer in the same time: no database work comes first.
   if ((!deps.email || !deps.emailFrom) && !deps.localSetupKey) return
-  deps.defer(issueSigninCode(deps, email))
+  // Snapshot the sender now. Disabling a sender while the lookup is in flight must never cause
+  // a hosted installation to use the local development log instead.
+  deps.defer(issueSigninCode({ db: deps.db, now: deps.now, email: deps.email, emailFrom: deps.emailFrom,
+    publicUrl: deps.publicUrl, localSetupKey: deps.localSetupKey }, email))
 }
 
-async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer' | 'publicUrl' | 'localSetupKey'>, email: string): Promise<void> {
+async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'publicUrl' | 'localSetupKey'>, email: string): Promise<void> {
   const now = deps.now()
   // Only the server log says why no code came. The caller gets the same answer either way.
   const user = await deps.db.selectFrom('users').select(['id', 'email', 'disabled_at']).where('email', '=', email).executeTakeFirst()
@@ -226,10 +158,9 @@ async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailF
   const code = randomCode()
   await deps.db.insertInto('login_codes').values({ code_hash: await signinHash(email, code), email, purpose: 'signin', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
   const shown = `${code.slice(0, 4)}-${code.slice(4)}`
-  // Read once: on Node the shared deps can change (an admin removes the email service) while the send runs.
   const sender = deps.email
   if (!sender || !deps.emailFrom) {
-    console.log(`OpenGateway sign-in code for ${email}: ${shown} (email is not set up, so the code is printed here)`)
+    if (deps.localSetupKey) console.log(`OpenGateway sign-in code for ${email}: ${shown} (email is not set up, so the code is printed here)`)
     return
   }
   const minutes = SIGNIN_CODE_TTL_MS / 60_000

@@ -9,6 +9,7 @@ import { listModels, listTiers } from './discovery'
 import { describeError, errorBody, fail } from './errors'
 import { runJobs } from './jobs'
 import { handleCall, type Deps } from './pipeline'
+import { recordUsage, usageRoutes } from './usage'
 import { hashToken } from './tokens'
 
 // Large enough for a long prompt with a few inline images.
@@ -92,6 +93,8 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
 
   // A body that is not JSON becomes `undefined`. The parser then rejects it as
   // envelope_invalid, inside handleCall, so the rejection is logged with the actor.
+  app.post('/v1/usage', bodyLimit({ maxSize: 4096, onError: c => c.json({ error: 'Usage report exceeds 4 KiB.' }, 413) }), c => recordUsage(deps, c))
+
   app.post('/v1/run', limit, async (c) => {
     const body: unknown = await c.req.json().catch(() => undefined)
     return handleCall(deps, c.req.header('authorization'), (_token) => parseNative(body), 'native')
@@ -110,7 +113,7 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
   app.get('/', (c, next) => ((c.req.header('accept') ?? '').includes('text/html') ? c.redirect('/admin', 302) : next()))
 
   // The admin API has its own guards and its own error handling.
-  app.route('/admin/api', createAdminApp(deps, [...(options.adminRoutes ?? []), ...defaultAdminRoutes(deps)]))
+  app.route('/admin/api', createAdminApp(deps, [...(options.adminRoutes ?? []), usageRoutes(deps), ...defaultAdminRoutes(deps)]))
   mountDashboard(app, options.dashboard)
 
   // Last resort. handleCall already answers its own errors. Nothing from the error goes to the caller.
@@ -123,7 +126,7 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
   })
 
   app.notFound((c) => c.json(
-    errorBody(fail('not_found', 'No such endpoint.', 'Use POST /v1/run, POST /v1/chat/completions, GET /v1/models, or GET /v1/tiers.')),
+    errorBody(fail('not_found', 'No such endpoint.', 'Use POST /v1/usage, POST /v1/run, POST /v1/chat/completions, GET /v1/models, or GET /v1/tiers.')),
     404,
   ))
 

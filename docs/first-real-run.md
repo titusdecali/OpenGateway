@@ -4,12 +4,15 @@ Use this checklist for the host, providers and features you actually enable. The
 
 ## Verify one feature first
 
-1. Use a test app such as `dev.test`. Set a small limit in **Alerts and limits** and check any provider-side limits. A request may cost money. In-flight calls and missing usage can take spending above the gateway limit.
-2. [Connect the app](integrating.md). Send one harmless request from that app. Test streaming too if you use it. Save the time and request ID. Check **Calls** for the right app, caller, provider, actual model and token counts.
-3. Compare **Overview → Spend by app and model** with provider activity for the same requests. A free model can legitimately report zero. To verify paid accounting, use an approved paid request and compare the recorded amount, price and any cache discounts. Investigate incomplete costs before trusting limits.
-4. Check private access to logs, sign-in, backups and recovery. Verify that a restart preserves settings and history. Test failure scenarios in an isolated environment. Keep a rollback path before moving live traffic.
+1. Use an isolated reporting app such as `support-test`. Check provider-side limits and request permission before any paid test. OpenGateway can alert on direct reports but cannot block direct calls.
+2. Verify duplicate delivery, conflicting IDs, key revocation and a tracking outage using mock events. Ensure reporting problems do not alter app results or cause additional provider calls.
+3. [Connect the app](integrating.md). Send one harmless request from that app. Test streaming too if you use it. Save the time and request ID. Check **Calls** for the right app, feature, provider, actual model and token counts.
+4. Compare **Overview → Spend by feature, provider and model** with provider activity for the same requests. A free model can legitimately report zero. To verify paid accounting, use an approved paid request and compare the recorded amount, price and any cache discounts. Investigate incomplete costs before relying on alerts.
+5. Check private access to logs, sign-in, backups and recovery. Verify that a restart preserves settings and history. Test failure scenarios in an isolated environment. Keep a rollback path before moving live traffic.
 
-## Provider and feature checks
+## Earlier provider and feature checks
+
+Adapter checks apply to optional routing. These checks predate app reporting.
 
 | Check | Status | Pass looks like, or what to watch for |
 |---|---|---|

@@ -53,7 +53,7 @@ const KEY_SHAPES: RegExp[] = [
   /(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{30,}/,                 // GitHub fine-grained token
   /(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{20,}/,                 // Slack tokens
   /(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35}/,                        // Google API key
-  /(?<![A-Za-z0-9])gw_[A-Za-z0-9_-]{40,}/,                        // a gateway token of this product
+  /(?<![A-Za-z0-9])(?:gw|ogr)_[A-Za-z0-9_-]{40,}/,                        // a gateway token of this product
   /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/,                      // PEM private key
 ]
 

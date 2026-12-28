@@ -93,6 +93,7 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
     app.get('/logs', viewer, async (c) => {
       const query = c.req.query()
       const f = filterOf(query)
+      if (query.source === 'routed') f.routedOnly = true
       const raw = query.limit
       const limit = raw === undefined || raw === '' ? DEFAULT_LIMIT : Number(raw)
       if (!/^\d+$/.test(raw ?? '0') || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
@@ -118,7 +119,8 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
           if (done || sent >= csvRowCap) { controller.close(); return }
           const page = await listLogs(deps.db, f, Math.min(CSV_CHUNK_ROWS, csvRowCap - sent), cursor || undefined)
           const lines = page.rows.map((r) => `${CSV_COLUMNS.map((col) =>
-            col === 'cost_usd' && r.cost_source === null && r.status !== 'rejected' ? '' : csvCell(r[col])).join(',')}\r\n`)
+            ((col === 'cost_usd' && r.cost_source === null && r.status !== 'rejected') ||
+              ((r.token_missing ?? 0) & (col === 'input_tokens' ? 1 : col === 'output_tokens' ? 2 : col === 'cached_tokens' ? 4 : 0))) ? '' : csvCell(r[col])).join(',')}\r\n`)
           sent += page.rows.length
           if (lines.length > 0) controller.enqueue(encoder.encode(lines.join('')))
           if (page.nextCursor === null) done = true
@@ -137,7 +139,8 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
     app.get('/logs/:id', viewer, async (c) => {
       const row = await getLog(deps.db, c.req.param('id'))
       if (!row) throw fail('not_found', 'No such log row.', 'Check the id.')
-      return c.json({ ...row, attempts: parseJson(row.attempts) ?? [], metadata: parseJson(row.metadata), rule_hits: parseJson(row.rule_hits) })
+      const { report_hash: _digest, ...detail } = row
+      return c.json({ ...detail, attempts: parseJson(row.attempts) ?? [], metadata: parseJson(row.metadata), rule_hits: parseJson(row.rule_hits) })
     })
 
     app.get('/overview', viewer, async (c) => c.json(await overview(deps.db, filterOf(c.req.query()))))

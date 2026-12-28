@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenGateway reporting"
+  short_description: "Track AI usage when adding or editing model calls"
+  default_prompt: "Use $opengateway-reporting to add usage reporting to this AI feature."

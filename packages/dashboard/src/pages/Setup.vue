@@ -5,7 +5,7 @@ import { api, ApiError, type SyncSettings } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
 import { t } from '../i18n'
-import { currentState, session } from '../session'
+import { currentState, refreshState, session } from '../session'
 import { loadSetupInput, setupProgress, type SetupInput, type SetupStep, type StepId } from '../setup-state'
 import SetupEmail from './setup/SetupEmail.vue'
 import StepApp from './setup/StepApp.vue'
@@ -50,8 +50,6 @@ const finding = computed(() => {
   return t('{done} of 4 steps done. Next: {next}.', { done: p.done, next: next.title })
 })
 
-// The side panel only helps before the account exists: who may set up, and where the setup code is.
-const showFacts = computed(() => !state.value || state.value.needsSetup)
 
 const allowAll = computed(() => {
   const providers = [...new Set((input.value?.keys ?? []).filter((k) => k.status !== 'retired').map((k) => k.provider))]
@@ -133,8 +131,8 @@ async function onStepDone(id: StepId) {
   await focusCurrent()
 }
 
-function onClaimDone() { void onStepDone('claim') }
-function onKeyDone() { void onStepDone('key') }
+
+function onKeyDone() { void refreshState().catch(() => {}); void onStepDone('key') }
 /**
  * Each model switch reports a change, and the first one finishes the step. Focus moves only when the
  * current step changes, so turning on a second model does not jump the page down to the next step.
@@ -159,11 +157,14 @@ onMounted(load)
 
 <template>
   <GwShell plain>
+    <StepClaim v-if="state?.needsSetup" />
+    <template v-else>
+    <RouterLink to="/apps">← {{ t('Apps') }}</RouterLink>
     <div class="title-row">
       <div>
-        <h1 class="page-title">{{ progress?.current === null ? t('Your gateway is ready') : t('Set up this gateway') }}</h1>
+        <h1 class="page-title">{{ progress?.current === null ? t('Routing is ready') : t('Set up routing') }}</h1>
         <p class="sub" aria-live="polite">{{ finding }}</p>
-        <p v-if="progress && progress.current !== null && !showFacts" class="sub">{{ t('You can leave and come back. Finished steps stay done.') }}</p>
+        <p v-if="progress && progress.current !== null" class="sub">{{ t('You can leave and come back. Finished steps stay done.') }}</p>
       </div>
     </div>
 
@@ -171,7 +172,7 @@ onMounted(load)
       <p>{{ t('An admin sets this gateway up. Your role is {role}, so there is nothing to do here.', { role: t(state?.user?.role ?? '') }) }}</p>
     </div>
 
-    <div v-else class="setup" :class="{ solo: !showFacts }">
+    <div v-else class="setup solo">
       <section class="panel steps-card" :aria-label="t('Setup steps')">
         <div v-if="loadError" class="load-error" role="alert">
           <p>{{ loadError.message }} <span class="muted">{{ loadError.fix }}</span></p>
@@ -190,8 +191,7 @@ onMounted(load)
             <p v-if="s.status === 'done' && !isOpen(s.id)" class="step-summary">{{ summary(s) }}</p>
             <p v-else-if="s.status === 'locked'" class="step-summary">{{ t(LOCKED_TEXT[s.id]) }}</p>
             <div v-if="isOpen(s.id) && input" class="step-body" :class="{ 'no-anim': anyModelSwitchFocused() }">
-              <StepClaim v-if="s.id === 'claim'" @done="onClaimDone" />
-              <StepKey v-else-if="s.id === 'key'" @done="onKeyDone" />
+              <StepKey v-if="s.id === 'key'" @done="onKeyDone" />
               <StepModels v-else-if="s.id === 'models'" :keys="input.keys" :models="input.models" @changed="onModelsChangedEvent" />
               <StepApp v-else-if="s.id === 'app' && state?.user" :namespaces="input.namespaces" :tokens="input.tokens" :user="state.user" :done="s.status === 'done'" @done="onAppDone" />
             </div>
@@ -209,12 +209,8 @@ onMounted(load)
         </div>
       </section>
 
-      <aside v-if="showFacts" class="facts">
-          <h2>{{ t('Which code do I use?') }}</h2>
-          <p v-if="state?.setupMode === 'local'">{{ t('This private trial uses the local setup key. Email recovery requires a sender.') }}</p>
-          <p v-else>{{ t('Use the code in the OpenGateway email titled “Verify the first administrator”. The earlier AgentMail code only verified your email service.') }}</p>
-      </aside>
     </div>
+    </template>
   </GwShell>
 </template>
 

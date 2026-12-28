@@ -115,8 +115,7 @@ export interface User { id: string; email: string; name: string; role: Role; dis
 export interface GatewayState {
   needsSetup: boolean
   setupNeedsCode: boolean
-  setupDelivery?: { hint: string; retrySeconds: number; validSeconds: number }
-  setupMode?: 'local' | 'email' | 'missing_owner' | 'missing_sender'
+  routingEnabled?: boolean
   signedIn: boolean
   user?: User
   signIn: { email: boolean; emailDelivery: boolean; password: boolean; oidc: string[] }
@@ -153,6 +152,7 @@ export interface NewGatewayToken extends GatewayToken { token: string }
 export interface CallAttempt { model: string; provider: string; status: number; error?: string; mayHaveBilled?: boolean }
 
 export interface LogRow {
+  token_missing?: number
   id: string; time: number; latency_ms: number; status: string; request_id: string | null
   namespace: string | null; tier: string | null; actor_type: string | null; actor_id: string | null; owner_id: string | null
   provider: string | null; provider_key_label: string | null; model: string | null; attempt_count: number

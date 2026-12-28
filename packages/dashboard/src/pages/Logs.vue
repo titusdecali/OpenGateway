@@ -4,15 +4,17 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwFilters from '../components/GwFilters.vue'
+import GwProvider from '../components/GwProvider.vue'
+import { session } from '../session'
 import GwShell from '../components/GwShell.vue'
 import GwTable, { type GwColumn } from '../components/GwTable.vue'
 import { apiQuery, csvHref, fromQuery, hasScope, rangeText, toQuery } from '../filters'
-import { count, DASH, duration, money, plural } from '../format'
+import { count, DASH, duration, callMoney, plural } from '../format'
 import { t } from '../i18n'
 import { actorName, loadPeople, matchedCalls, shownError, type LogListRow, type Person, type LogPage, type Overview } from '../reports'
 import { onShow } from '../use-load'
 import LogDetail from './logs/LogDetail.vue'
-import { logTime, statusMark } from './logs/log-text'
+import { isReported, logTime, statusMark } from './logs/log-text'
 
 // Calls (path: /logs, unchanged). The screen's question: "What happened on this call?"
 // The filter bar, a search over request ids, purposes and error codes, a "flagged only" switch,
@@ -167,30 +169,24 @@ function ownerText(r: LogListRow): string | null {
 }
 
 function tokensText(r: LogListRow): string {
-  return r.input_tokens || r.output_tokens ? `${count(r.input_tokens)} / ${count(r.output_tokens)}` : '0'
+  const missing = r.token_missing ?? 0
+  return `${missing & 1 ? DASH : count(r.input_tokens)} / ${missing & 2 ? DASH : count(r.output_tokens)}`
 }
 
 function callCost(r: LogListRow) {
-  if (r.cost_source === 'partial') return t('{cost} (partial)', { cost: money(r.cost_usd) })
-  return !r.cost_source && r.status !== 'rejected' ? t('Unknown cost') : money(r.cost_usd)
+  if (r.cost_source === 'partial') return t('{cost} (partial)', { cost: callMoney(r.cost_usd) })
+  return !r.cost_source && r.status !== 'rejected' ? t('Unknown cost') : callMoney(r.cost_usd)
 }
 
 const columns = computed<GwColumn<LogListRow>[]>(() => [
   { key: 'time', label: 'Time', phone: 'main', format: (r) => logTime(r.time, now.value) },
-  { key: 'namespace', label: 'App', format: (r) => r.namespace ?? DASH },
-  { key: 'actor_id', label: 'Who called', format: (r) => actorText(r), hint: "A person or an app's access key." },
-  { key: 'model', label: 'Model', format: (r) => r.model ?? DASH },
+  { key: 'namespace', label: 'App / feature', format: (r) => r.namespace ?? DASH },
+  { key: 'model', label: 'Model / provider', format: (r) => r.model ?? DASH },
   { key: 'status', label: 'Status', phone: 'main', format: (r) => statusMark(r).text },
-  { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText, hint: 'Tokens are units of text a model reads and writes. They are not the access keys on the Access page.' },
+  { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText, hint: 'A dash means the app did not report this count.' },
   { key: 'cost_usd', label: 'Cost', numeric: true, format: callCost },
   { key: 'latency_ms', label: 'Response time', numeric: true, format: (r) => duration(r.latency_ms) },
 ])
-
-/** A phone row's second line: where, who and which model, then what it cost and how long it took. */
-function phoneLine(r: LogListRow): string[] {
-  const model = r.model ? r.model.slice(r.model.indexOf('/') + 1) : t('no model')
-  return [r.namespace ?? DASH, actorText(r), model, callCost(r), duration(r.latency_ms)]
-}
 
 const countText = computed(() => {
   if (loading.value) return ''
@@ -213,7 +209,7 @@ const emptyText = computed(() => {
       <div>
         <div class="kicker">OpenGateway · {{ t('Watch') }}</div>
         <h1 class="page-title">{{ t('Calls') }}</h1>
-        <p class="sub" aria-live="polite">{{ t('{range}. Open a call to see its tries, rule hits and metadata.', { range: rangeText(filters) }) }}</p>
+        <p class="sub" aria-live="polite">{{ t('{range}. Open a call for token counts, cost source and request details.', { range: rangeText(filters) }) }}</p>
       </div>
       <a class="btn outline export" :href="exportHref" download>{{ t('Export CSV') }}</a>
     </div>
@@ -222,11 +218,11 @@ const emptyText = computed(() => {
 
     <div class="toolbar">
       <label class="search">
-        <span class="visually-hidden">{{ t('Search request ids, purposes and error codes') }}</span>
+        <span class="visually-hidden">{{ t('Search request IDs, features and error codes') }}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
-        <input class="input" type="search" :value="search" :placeholder="t('Request id, purpose or error code')" maxlength="100" @input="onSearchInput" />
+        <input class="input" type="search" :value="search" :placeholder="t('Request ID, feature or error code')" maxlength="100" @input="onSearchInput" />
       </label>
-      <label class="flagged">
+      <label v-if="session.state?.routingEnabled !== false || filters.flagged" class="flagged">
         <input class="switch" type="checkbox" :checked="filters.flagged" @change="onFlagged" />
         {{ t('Flagged by a rule') }}
       </label>
@@ -243,24 +239,37 @@ const emptyText = computed(() => {
       selectable
       :selected-key="openId"
       :loading-rows="10"
-      :phone-sub="phoneLine"
       @select="onSelect"
       @retry="onRetry"
     >
-      <template #cell-time="{ row }"><span class="num time">{{ logTime(row.time, now) }}</span></template>
-      <template #cell-actor_id="{ row }">
-        <span>{{ actorText(row) }}</span>
+      <template #cell-time="{ row }">
+        <span class="num time">{{ logTime(row.time, now) }}</span>
+      </template>
+      <template #phone-sub="{ row }">
+        <span class="phone-extra">
+          <span>{{ row.namespace ?? DASH }}</span>
+          <span>{{ row.model ?? DASH }}</span>
+          <GwProvider v-if="row.provider" :provider="row.provider" />
+          <span>{{ callCost(row) }} · {{ tokensText(row) }} {{ t('Tokens in / out') }} · {{ duration(row.latency_ms) }}</span>
+        </span>
+      </template>
+      <template #cell-namespace="{ row }">
+        <span class="wrap">{{ row.namespace ?? DASH }}</span>
+        <span class="sub">{{ isReported(row) ? t('Reported by app') : actorText(row) }}</span>
         <span v-if="ownerText(row)" class="sub">{{ ownerText(row) }}</span>
       </template>
       <template #cell-model="{ row }">
-        <span :class="{ dash: !row.model }">{{ row.model ?? DASH }}</span>
+        <span class="wrap" :class="{ dash: !row.model }">{{ row.model ?? DASH }}</span>
+        <span v-if="row.provider" class="sub"><GwProvider :provider="row.provider" /></span>
         <span v-if="row.attempt_count > 1" class="sub">{{ plural(row.attempt_count, 'try', 'tries') }}</span>
       </template>
       <template #cell-status="{ row }">
         <span v-if="statusMark(row).tone !== 'none'" class="pill" :class="statusMark(row).tone === 'neutral' ? null : statusMark(row).tone">{{ statusMark(row).text }}</span>
+        <span v-else class="muted">{{ t('Success') }}</span>
       </template>
       <template #empty>
         <GwButton v-if="hasScope(filters)" variant="outline" @click="onClearFilters">{{ t('Clear filters') }}</GwButton>
+        <RouterLink v-else-if="session.state?.user?.role === 'admin'" class="btn btn-primary" to="/apps">{{ t('Connect an app') }}</RouterLink>
       </template>
     </GwTable>
 
@@ -285,6 +294,8 @@ const emptyText = computed(() => {
 .flagged { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .count { margin-left: auto; color: var(--muted); }
 .time { white-space: nowrap; }
+.wrap { overflow-wrap: anywhere; }
+.phone-extra { display: none; }
 .dash { color: var(--muted); }
 .foot { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 0 8px; }
 .more-error { color: var(--negative); }
@@ -292,6 +303,8 @@ const emptyText = computed(() => {
 .export-foot { display: none; }
 @media (max-width: 640px) {
   .search { width: 100%; }
+  .phone-extra { display: grid; gap: 4px; margin-top: 6px; overflow-wrap: anywhere; }
+  .phone-extra > :last-child { font-size: var(--fs-small); color: var(--muted); }
   .count { margin-left: 0; }
   .title-row .export { display: none; }
   .export-foot { display: inline-flex; }

@@ -1,6 +1,6 @@
 # Deploy on AWS (ECS or App Runner, with RDS)
 
-For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+For a new installation, run `pnpm setup:admin` privately at the repository root. Set `GW_OWNER_EMAIL` and `GW_OWNER_PASSWORD_HASH` from `.env.opengateway-admin` as host secrets. [Add email](../email.md) for recovery and spending alerts.
 
 Run the gateway image as a container and keep data in RDS for PostgreSQL.
 
@@ -22,7 +22,7 @@ Run the gateway image as a container and keep data in RDS for PostgreSQL.
    docker push <account>.dkr.ecr.<region>.amazonaws.com/ai-gateway:0.1.0
    ```
 
-2. Store the secrets in **Secrets Manager** (or Parameter Store): `GW_MASTER_KEY` (`openssl rand -base64 32`) and the full `DATABASE_URL`.
+2. Store the secrets in **Secrets Manager** (or Parameter Store): `GW_MASTER_KEY` (`openssl rand -base64 32`) and the full `DATABASE_URL`, plus both admin settings from the first step.
 3. Run the image as one of:
    - **App Runner:** a service from the ECR image, port `8787`, health check path `/healthz`, secrets passed as environment variables from Secrets Manager. Set the minimum number of instances to 1.
    - **ECS on Fargate:** a task definition with the image, container port `8787`, secrets from Secrets Manager, and a service behind an Application Load Balancer. Set the target group health check path to `/healthz`. Set the task's `stopTimeout` to 30.
@@ -44,7 +44,7 @@ Secrets Manager or Parameter Store, passed to the container as environment varia
 curl https://<your address>/healthz
 ```
 
-Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
+Expected `{"ok":true}`. Open `/admin` and sign in with your admin email and password. [Test recovery](../email.md#verify-it-works) if you enabled email.
 
 ## Not run here
 

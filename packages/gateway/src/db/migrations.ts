@@ -183,4 +183,12 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `ALTER TABLE sessions ADD COLUMN method TEXT`,
     ],
   },
+  {
+    id: '0012_app_reporting',
+    statements: [
+      `CREATE TABLE report_keys (id TEXT PRIMARY KEY, app TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+      `ALTER TABLE call_logs ADD COLUMN report_hash TEXT`,
+      `ALTER TABLE call_logs ADD COLUMN token_missing INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ]

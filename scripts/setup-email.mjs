@@ -10,13 +10,13 @@ export const mailFile = '.env.agentmail.json'
 export function terminal() {
   let hidden = false
   const output = new Writable({ write(data, _, done) { if (!hidden) process.stdout.write(data); done() } })
-  const ui = createInterface({ input: process.stdin, output, terminal: Boolean(process.stdin.isTTY) })
+  const ui = createInterface({ input: process.stdin, output, historySize: 0, terminal: Boolean(process.stdin.isTTY) })
   return {
     close: () => ui.close(),
     async ask(question, secret = false) {
       if (secret) process.stdout.write(question)
       hidden = secret
-      try { return (await ui.question(secret ? '' : question)).trim() }
+      try { const value = await ui.question(secret ? '' : question); return secret ? value : value.trim() }
       finally { hidden = false; if (secret) process.stdout.write('\n') }
     },
   }
@@ -63,7 +63,7 @@ export async function provision(owner, ask, send = fetch, file = mailFile) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ui = terminal()
   try {
-    const owner = (await ui.ask('Which email can the first administrator open? Confirm it with them before entering it. ')).toLowerCase()
+    const owner = (await ui.ask('Your OpenGateway admin email (use an inbox you control)? ')).toLowerCase()
     if (await provision(owner, ui.ask)) console.log(`Verified. Add the three settings in ${mailFile} to your host privately. See docs/email.md.`)
   } catch (e) { console.error(e.message); process.exitCode = 1 }
   finally { ui.close() }

@@ -13,7 +13,7 @@ const letter = computed(() => (providerOf(props.name)[0] ?? '?').toUpperCase())
 
 <template>
   <span class="provider-icon" aria-hidden="true">
-    <svg v-if="path" viewBox="0 0 24 24"><path :d="path" /></svg>
+    <svg v-if="path" :viewBox="providerOf(name) === 'zenmux' ? '0 0 160 160' : '0 0 24 24'"><path :fill-rule="providerOf(name) === 'zenmux' ? 'evenodd' : 'nonzero'" :d="path" /></svg>
     <span v-else class="letter">{{ letter }}</span>
   </span>
 </template>

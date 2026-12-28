@@ -6,14 +6,15 @@ Change an environment variable, then restart the gateway. The gateway checks all
 
 ## Environment variables
 
-Node deployments need `DATABASE_URL` and `GW_MASTER_KEY`. New hosted installations also need the first administrator email and a sender to complete signup.
+Node deployments need `DATABASE_URL` and `GW_MASTER_KEY`. For a new installation, set the administrator email and password hash in your host’s secrets. Email delivery is optional for password sign-in.
 
 | Variable | Needed | What it is |
 |---|---|---|
 | `DATABASE_URL` | yes | `postgres://user:pass@host:5432/db` for production, or `sqlite:./gateway.db` for a trial. If the database sits behind a transaction-mode pooler (PgBouncer, Supabase's pooled port), add `?pgbouncer=true`. The gateway then turns off prepared statements and removes that value from the URL. A password with special characters must be URL-encoded. |
 | `GW_MASTER_KEY` | yes | Encrypts the provider keys you store. Make one with `openssl rand -base64 32`. It is 32 random bytes in base64. A key service can hold it instead: `aws-kms:<key ARN>` or `gcp-kms:<key resource name>`. See below. |
 | `PORT` | no | The port to listen on. Default `8787`. |
-| `GW_OWNER_EMAIL` | first setup | One administrator inbox for [owner verification](email.md). |
+| `GW_OWNER_EMAIL` | first setup | The email the first admin chose in the private installer. Use an inbox that person controls. |
+| `GW_OWNER_PASSWORD_HASH` | first setup | The installer’s salted password hash. Treat it as a secret. Existing accounts keep their current passwords. |
 | `GW_LOCAL_SETUP_KEY` | private development only | Node with a loopback `PUBLIC_URL` and no owner variable. Generate a random key with `openssl rand -hex 32` and enter it privately at signup. Never use on a shared host. |
 | `PUBLIC_URL` | for links, SSO and CLI | Canonical HTTPS OpenGateway URL, without a path. |
 | `EMAIL_FROM` | for email | The From address of sign-in and alert emails: `alerts@example.com` or `Name <alerts@example.com>`. |
@@ -31,7 +32,7 @@ Node deployments need `DATABASE_URL` and `GW_MASTER_KEY`. New hosted installatio
 | `GW_OLD_MASTER_KEY` | only when rotating | The old master key value, used only by the rotate command. Remove it afterwards. |
 | `GW_DEV_FAKE_PROVIDER` | never in production | `1` adds a fake provider for local trials. The server prints a warning. |
 
-Set the owner inbox and [one sender](email.md) before creating a hosted account. Host variables take precedence over Settings except for a [verified replacement for the AgentMail starter](email.md#change-email-service-in-settings). Saved dashboard secrets are encrypted with the master key.
+Configure [one sender](email.md) for recovery, invitations and spending alerts. Host variables take precedence over Settings except for a [verified replacement for the AgentMail starter](email.md#change-email-service-in-settings). Saved dashboard secrets are encrypted with the master key.
 
 Email sender order, when more than one is set: AgentMail, Resend, Postmark, SMTP, SES. Only the first one found is used. If a sender is set but `EMAIL_FROM` is not, the server prints a warning and alerts are recorded without email.
 
@@ -58,7 +59,15 @@ If you lose the master key, stored provider keys cannot be read. Add them again 
 
 ## First-time setup
 
-1. [Configure email](email.md). Select **Send setup code** at `/admin` and use the code in the owner inbox to create the first admin.
+1. In your own terminal, use the [guided Cloudflare installer](hosts/cloudflare.md#guided-install) or run `pnpm setup:admin` for a new installation on another host. For the latter, import the two settings from `.env.opengateway-admin` as host secrets before first start. Keep this file private. No account setup code is needed.
+2. Open your OpenGateway URL followed by `/admin`. Sign in with the administrator email and password. [Verify email recovery](sign-in.md#confirm-recovery-before-inviting-anyone).
+3. In **Apps**, create a reporting key and [connect the app’s server](integrating.md). The app keeps its existing provider keys. No routing configuration is needed.
+
+## Optional routing setup
+
+For [routed requests](routing.md), open **Apps → Optional routing and spending limits → Set up routing** after signing in.
+
+1. Decide which providers and models may be used.
 2. Add the provider key. It is stored encrypted and never shown again. Only its last 4 characters show.
 3. Choose the models: allow all of them, or choose one by one. The gateway gets each provider's model list and prices first. See [tiers-and-catalog.md](tiers-and-catalog.md).
 4. Connect the first app. This makes a namespace and a gateway token for it, and sends one test call. See [envelope.md](envelope.md).
@@ -144,7 +153,7 @@ Revoke with `POST /admin/api/tokens/<id>/revoke`. An engineer makes their own to
 | Tier thresholds | speed 70 (fast-cheap), speed 60 and quality 75 (fast-smart) | Models > Model choice | See [tiers-and-catalog.md](tiers-and-catalog.md). |
 | Auto-approve new models | off for every provider | Models > Model list | Whether a model a sync finds becomes active without an admin. |
 | Score feed | `off` | Models > Model list | `openrouter-benchmarks` gives quality scores from a public feed. |
-| Unusual-usage alerts | on, 3 times the usual, floor $5 | Alerts and limits | See [budgets-and-alerts.md](budgets-and-alerts.md). |
+| Unusual-usage alerts | on, 3 times the usual, floor $5 | Alerts | See [budgets-and-alerts.md](budgets-and-alerts.md). |
 | Log retention | 400 days, never below 32 | Settings | The daily job deletes older call logs. |
 | Rule block | off | Rules | See [rules.md](rules.md). |
 | Judge | no model | Rules | See [rules.md](rules.md). |

@@ -16,7 +16,8 @@ Verify the certificate and `GET /healthz` before switching clients. Set the publ
 | --- | --- |
 | Public address | `https://gateway.example.com` |
 | Dashboard | `https://gateway.example.com/admin` |
-| Chat client base URL | `https://gateway.example.com/v1` |
+| Direct usage reports | `POST https://gateway.example.com/v1/usage` |
+| Optional routed chat client base URL | `https://gateway.example.com/v1` |
 
 ## Link from your admin dashboard
 
@@ -37,7 +38,7 @@ OpenGateway does not install new releases itself. Your host may already deploy c
 1. **Prepare.** Record the running commit or deployment ID. Read the [changelog](../CHANGELOG.md) and review migrations between versions. Back up the database and confirm you can recover the matching master key or key-store configuration. Keep secrets out of Git. Save a copy of your deployment configuration.
 2. **Test.** Check out the intended release or reviewed commit in a separate working tree. Keep local changes. Run `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm typecheck` and `pnpm build` from the repository root. Test migrations against isolated data first.
 3. **Update the same service.** Follow the appropriate path below. Preserve storage, secret bindings, scheduled jobs, domains, sender and sign-in configuration.
-4. **Verify.** Check `/healthz` returns HTTP 200 and `{"ok":true}`. Sign in at `/admin`. Check existing apps, history and limits. If asked to create a first owner, stop and verify the database binding. Check scheduled jobs and [verify a request](integrating.md#3-verify-a-real-app-request) with approval for any cost.
+4. **Verify.** Check `/healthz` returns HTTP 200 and `{"ok":true}`. Sign in at `/admin`. Check existing apps, history and limits. If asked to create a first owner, stop and verify the database binding. Check scheduled jobs and [verify one report](integrating.md#3-verify-a-real-app-request) or [a routed request](routing.md#3-verify-a-real-app-request) with approval for any cost.
 5. **If verification fails**, pause rollout. Redeploy the previous build if it supports the current schema. Rolling back code does not restore database contents. If a data restore is necessary, plan for writes since the backup and get approval before restoring.
 
 ### Docker Compose

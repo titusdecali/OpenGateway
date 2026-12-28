@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { SESSION_TTL_MS } from '../src/admin/session'
-import { forgetUnknownEmails, logUnknownOnce, MAX_CODES_PER_HOUR, MAX_UNKNOWN_LOGGED, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
+import { sendSigninCode, forgetUnknownEmails, logUnknownOnce, MAX_CODES_PER_HOUR, MAX_UNKNOWN_LOGGED, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
 import { runJobs } from '../src/jobs'
 import { hashPassword } from '../src/admin/password'
 import { localSetupKey, addUser, client, codeIn, mailbox, signedIn } from './admin-helpers'
@@ -255,58 +255,15 @@ test('the daily job deletes expired sessions and codes and keeps live ones', asy
 })
 
 const owner = { email: 'root@example.com', name: 'Owner', password: PW }
-test('hosted setup fails closed without an owner and sender, even for a visitor supplying an address', async () => {
-  const { deps } = await makeDeps()
-  const c = client(deps)
-  expect(await (await c.get('/state')).json()).toMatchObject({ setupMode: 'missing_owner' })
-  deps.ownerEmail = owner.email
-  expect(await (await c.get('/state')).json()).toMatchObject({ setupMode: 'missing_sender' })
-  expect((await c.post('/setup/email', { email: owner.email })).ok).toBe(false)
-  expect((await c.post('/setup', { ...owner, code: 'abcd' })).status).toBe(403)
-  const sent = mailbox(deps)
-  deps.ownerEmail += ',other@example.com'
-  expect((await c.post('/setup/email', { email: owner.email })).ok).toBe(false)
-  expect(sent).toHaveLength(0)
-})
-
-test('setup sends only to the configured owner, verifies the address and closes after signup', async () => {
+test('public visitors cannot request setup emails or register even with an active sender', async () => {
   const { deps } = await makeDeps()
   const sent = mailbox(deps)
-  deps.ownerEmail = owner.email
   const c = client(deps)
-  expect(await (await c.get('/state')).text()).not.toContain(owner.email)
-  expect((await c.post('/setup/email', { email: 'visitor@example.com' })).status).toBe(400)
+  expect(await (await c.get('/state')).json()).toMatchObject({ needsSetup: true, setupNeedsCode: false })
+  expect((await c.post('/setup/email', { email: owner.email })).status).toBe(404)
+  expect((await c.post('/setup', { ...owner, code: '123456' })).status).toBe(403)
   expect(sent).toHaveLength(0)
-  expect((await c.post('/setup/email', { email: owner.email })).ok).toBe(true)
-  const state = await (await c.get('/state')).json()
-  expect(state).toMatchObject({ setupDelivery: { hint: 'r•••@e•••.com', retrySeconds: 60, validSeconds: 600 } })
-  expect(JSON.stringify(state)).not.toContain(owner.email)
-  expect(sent[0]!.to).toEqual([owner.email])
-  const code = codeIn(sent[0]!.text)
-  expect((await c.post('/setup/email', { email: owner.email })).status).toBe(429)
-  expect((await c.post('/setup', { ...owner, email: 'visitor@example.com', code })).status).toBe(403)
-  expect((await c.post('/setup', { ...owner, email: 'Root@example.com', code })).status).toBe(200)
-  expect((await c.post('/setup', { ...owner, code })).ok).toBe(false)
-  expect((await c.post('/setup/email', { email: owner.email })).ok).toBe(false)
-  expect(sent).toHaveLength(1)
-})
-
-test('setup rejects replaced, expired and locked codes', async () => {
-  const { deps, advance } = await makeDeps()
-  const sent = mailbox(deps)
-  deps.ownerEmail = owner.email
-  const c = client(deps)
-  const claim = async (code: string) => expect((await c.post('/setup', { ...owner, code })).status).toBe(403)
-  await c.post('/setup/email', { email: owner.email })
-  advance(61_000)
-  expect(await (await c.get('/state')).json()).toMatchObject({ setupDelivery: { retrySeconds: 0, validSeconds: 539 } })
-  await c.post('/setup/email', { email: owner.email })
-  await claim(codeIn(sent[0]!.text))
-  advance(SIGNIN_CODE_TTL_MS + 1)
-  await claim(codeIn(sent[1]!.text))
-  await c.post('/setup/email', { email: owner.email })
-  for (let i = 0; i < 5; i++) await claim('bad')
-  await claim(codeIn(sent[2]!.text))
+  expect(await deps.db.selectFrom('users').selectAll().execute()).toHaveLength(0)
 })
 
 test('wrong codes for an unknown email add no rows', async () => {
@@ -492,16 +449,28 @@ test('on Vercel two different x-forwarded-for values count separately, and x-rea
   expect((await post({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': '2.2.2.2' }, PW)).status).toBe(403)
 })
 
-test('failed owner delivery never leaves a usable code or exposes provider errors', async () => {
-  const { deps } = await makeDeps()
-  const sent = mailbox(deps)
-  deps.ownerEmail = owner.email
-  const send = deps.email!.send
-  deps.email!.send = async message => { await send(message); throw new Error('private credential') }
-  const c = client(deps)
-  const result = await c.post('/setup/email', { email: owner.email })
-  expect(result.ok).toBe(false)
-  expect(await result.text()).not.toContain('private credential')
-  expect(await (await c.get('/state')).json()).toMatchObject({ setupDelivery: { validSeconds: 0, retrySeconds: 60 } })
-  expect((await c.post('/setup', { ...owner, code: codeIn(sent[0]!.text) })).status).toBe(403)
+test('only signed-in sessions see whether routing has a working or draining key', async () => {
+  const { deps } = await setup()
+  const c = await signedIn(deps)
+  const state = async () => (await c.get('/state')).json()
+  expect(await state()).toMatchObject({ routingEnabled: true })
+  await deps.db.updateTable('provider_keys').set({ status: 'draining' }).execute()
+  expect(await state()).toMatchObject({ routingEnabled: true })
+  await deps.db.updateTable('provider_keys').set({ status: 'retired' }).execute()
+  expect(await state()).toMatchObject({ routingEnabled: false })
+  expect(await (await client(deps).get('/state')).json()).not.toHaveProperty('routingEnabled')
+})
+
+test('turning off delivery during a sign-in cannot write the code to a hosted server log', async () => {
+  const { deps, mail } = await setup()
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const tasks: Promise<unknown>[] = []
+  deps.defer = (task) => { tasks.push(task) }
+  const pending = sendSigninCode(deps, 'ada@example.com')
+  deps.email = null
+  deps.emailFrom = null
+  await pending
+  await Promise.all(tasks)
+  expect(mail.sent).toHaveLength(1)
+  expect(JSON.stringify(log.mock.calls)).not.toContain(codeIn(mail.sent[0]!.text))
 })

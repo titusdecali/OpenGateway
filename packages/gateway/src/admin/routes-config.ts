@@ -220,7 +220,7 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
       const rules = await Promise.all(rows.map(async (r) => {
         const scope: Scope | null = r.scope_type === 'all' ? { type: 'all', value: null }
           : r.scope_value && r.scope_value !== '*' ? { type: r.scope_type, value: r.scope_value } : null
-        const current = scope ? await measure(deps.db, scope, r.metric, windowStart(now, r.time_window), nextWindowStart(now, r.time_window)) : null
+        const current = scope ? await measure(deps.db, scope, r.metric, windowStart(now, r.time_window), nextWindowStart(now, r.time_window), r.kind === 'cap') : null
         return { ...alertRuleOut(r), current }
       }))
       // Spending caps on active access keys, so the Alerts page can show them.

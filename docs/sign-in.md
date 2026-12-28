@@ -2,11 +2,11 @@
 
 ## Sign-in help
 
-Open your OpenGateway URL followed by `/admin`. A dashboard password is separate from the app access key and the provider key.
+Open your OpenGateway URL followed by `/admin`. A dashboard password is separate from the app’s reporting key, routing access key and provider key.
 
 | Situation | What to do |
 | --- | --- |
-| **First administrator** | Ask your installer for the exact email they configured. Enter it and select **Send setup code** once. Only you should enter the code and password. |
+| **First administrator** | Sign in with the email and password you chose in the private installer. There is no setup code. |
 | **Invited teammate** | Use the email address your admin added. Choose **No password yet, or forgot it? Sign in with an email code** or your configured single sign-on provider. Set a password under **Your account → Password** if needed. |
 | **Change a known password** | Open your name in the sidebar → **Your account → Password**. Enter your current password and a new unique password of 10–200 characters. |
 | **Forgot your password** | Select **Sign in with an email code**. Enter the newest code within 10 minutes. Once signed in, open **Your account → Password** within 10 minutes of that sign-in to replace the password without the old one. |
@@ -16,17 +16,19 @@ Open your OpenGateway URL followed by `/admin`. A dashboard password is separate
 
 **No email arrived?** Check spam and ask the operator to [verify delivery](email.md). If sending fails, fix the sender and request a new code. Never share a code.
 
-A password change ends other dashboard sessions. It does not rotate app access keys. If you suspect an app key leaked, revoke it separately.
+A password change ends other dashboard sessions. It does not rotate reporting or routing keys. If you suspect an app key leaked, revoke it separately.
 
 A sign-in gives a session that lasts 12 hours. The session is not extended. A browser holds it in the cookie `gw_session` (HttpOnly, SameSite Lax, and Secure when `PUBLIC_URL` starts with `https://`). The gateway stores only a hash of the session value. Turning a user off, or changing their role, ends their sessions at once.
 
 ## The first admin
 
-Before signup, [confirm the first administrator email and sender](email.md). The setup code prevents someone else from taking the first administrator account. Select **Send setup code** at `/admin`. The code goes only to that inbox, works once and expires in 10 minutes. Enter the same email, your name, password and code. Wait one minute between requests. Use the newest code. After five wrong attempts, wait 10 minutes before requesting another. Setup closes when the first account exists.
+Choose your own administrator email and password privately in `pnpm setup:cloudflare` or `pnpm setup:admin`. The installation creates the first account on an empty database. Your agent needs no password or inbox access. A verification code requested by AgentMail is for its sender account. Enter it only in the sender setup flow.
+
+If the dashboard says installation is incomplete, check the [private host settings](configuration.md#first-time-setup). On an existing installation, check the database connection before changing anything. Replacing installer settings cannot reset a password.
 
 ## Confirm recovery before inviting anyone
 
-Keep your original session open. [Connect and test your sender](../README.md#set-up-recovery-before-you-sign-out), then verify code sign-in from a private browser window. A successful API submission alone cannot confirm that the message reached your inbox. Set up the recipients and thresholds for spending warnings separately in **Alerts and limits**.
+Keep your original session open. [Connect and test your sender](../README.md#set-up-recovery-before-you-sign-out), then verify code sign-in from a private browser window. A successful API submission alone cannot confirm that the message reached your inbox. Set up the recipients and thresholds for spending warnings separately in **Alerts**.
 
 ## Add people
 
@@ -50,7 +52,7 @@ Limits: at most 5 codes per address per hour. After 5 wrong codes for an address
 
 ### With no email sender set up
 
-Hosted installations require email to create the first owner. On existing installations without working mail, use a known password or configured single sign-on. If locked out, the operator must restore delivery on the host. Only private Node development with `GW_LOCAL_SETUP_KEY` supports server-log sign-in codes.
+Password sign-in works without a sender. Email recovery, invitations by email and spending emails require a working sender. If locked out, the operator must restore delivery on the host. Only private Node development with `GW_LOCAL_SETUP_KEY` supports server-log sign-in codes.
 
 ## Single sign-on
 

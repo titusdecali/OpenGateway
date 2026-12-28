@@ -1,6 +1,6 @@
 # Deploy on Google Cloud (Cloud Run, with Cloud SQL)
 
-For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+For a new installation, run `pnpm setup:admin` privately at the repository root. Set `GW_OWNER_EMAIL` and `GW_OWNER_PASSWORD_HASH` from `.env.opengateway-admin` as host secrets. [Add email](../email.md) for recovery and spending alerts.
 
 Cloud Run runs the image. Cloud SQL holds the data. Cloud Scheduler runs the jobs.
 
@@ -23,7 +23,7 @@ Cloud Run runs the image. Cloud SQL holds the data. Cloud Scheduler runs the job
    EOF
    ```
 
-2. Store the secrets in Secret Manager.
+2. In Secret Manager, create `gw-owner-email` and `gw-owner-password-hash` with the respective values from `.env.opengateway-admin`. Add the remaining secrets.
 
    ```
    openssl rand -base64 32 | gcloud secrets create gw-master-key --data-file=-
@@ -39,7 +39,7 @@ Cloud Run runs the image. Cloud SQL holds the data. Cloud Scheduler runs the job
      --region <region> --port 8787 --allow-unauthenticated \
      --min-instances 1 --no-cpu-throttling \
      --add-cloudsql-instances <project>:<region>:<instance> \
-     --set-secrets GW_MASTER_KEY=gw-master-key:latest,DATABASE_URL=gw-database-url:latest,CRON_SECRET=gw-cron-secret:latest \
+     --set-secrets GW_OWNER_EMAIL=gw-owner-email:latest,GW_OWNER_PASSWORD_HASH=gw-owner-password-hash:latest,GW_MASTER_KEY=gw-master-key:latest,DATABASE_URL=gw-database-url:latest,CRON_SECRET=gw-cron-secret:latest \
      --set-env-vars PUBLIC_URL=https://<your address>
    ```
 
@@ -68,7 +68,7 @@ Secret Manager, passed to Cloud Run with `--set-secrets`.
 curl https://<your address>/healthz
 ```
 
-Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
+Expected `{"ok":true}`. Open `/admin` and sign in with your admin email and password. [Test recovery](../email.md#verify-it-works) if you enabled email.
 
 ## Not run here
 

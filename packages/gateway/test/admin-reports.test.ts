@@ -157,11 +157,11 @@ test('overview: totals, hour buckets, other group, top lists', async () => {
   expect(s(hour(0), 'ns8')).toBeUndefined()
   expect(new Set(body.series.map((x: any) => x.namespace)).size).toBe(9)
   expect(body.topNamespaces).toHaveLength(10)
-  expect(body.topNamespaces[0]).toEqual({ namespace: 'ns0', spend: 10.5, calls: 2 })
-  expect(body.topActors[0]).toEqual({ actor: 'u1', spend: 55, calls: 10 })
+  expect(body.topNamespaces[0]).toEqual({ namespace: 'ns0', unknown: 0, spend: 10.5, calls: 2 })
+  expect(body.topActors[0]).toEqual({ actor: 'u1', unknown: 0, spend: 55, calls: 10 })
   expect(body.topActors.map((a: any) => a.actor)).not.toContain(null)
-  expect(body.topModels[0]).toEqual({ model: 'm-small', spend: 45, calls: 9 })
-  expect(body.topModels[1]).toEqual({ model: 'm-big', spend: 10, calls: 1 })
+  expect(body.topModels[0]).toEqual({ model: 'm-small', unknown: 0, spend: 45, calls: 9 })
+  expect(body.topModels[1]).toEqual({ model: 'm-big', unknown: 0, spend: 10, calls: 1 })
   expect(body.localUsage).toEqual([])
 })
 
@@ -219,6 +219,22 @@ test('overview: agentsByOwner counts rule checks and skips rejected calls', asyn
   expect(body.agentsByOwner).toEqual([{ owner: 'u1', email: 'ada@example.com', spend: 2.25, calls: 2, agents: 1, ownCalls: 0, ownSpend: 0 }])
 })
 
+test('overview keeps provider spend separate for the same model and counts missing prices', async () => {
+  const { c, add } = await setup()
+  const model = 'google/gemini'
+  await add({ model, provider: 'openrouter', cost_usd: 0.05 })
+  await add({ model, provider: 'zenmux', cost_usd: 0, cost_source: null })
+  const body = await (await c.get('/overview')).json() as any
+  expect(body.providers).toMatchObject([
+    { provider: 'openrouter', spend: 0.05, calls: 1, unknown: 0 },
+    { provider: 'zenmux', spend: 0, calls: 1, unknown: 1 },
+  ])
+  expect(body.topModels[0]).toMatchObject({ model, spend: 0.05, calls: 2, unknown: 1 })
+  expect(body.topNamespaces[0].unknown).toBe(1)
+  const filters = await (await c.get('/filters')).json()
+  expect(filters).toMatchObject({ providers: ['openrouter', 'zenmux'], models: [model] })
+})
+
 test('overview: provider rates', async () => {
   const { c, add } = await setup()
   await add({ provider: 'openrouter' })
@@ -229,8 +245,8 @@ test('overview: provider rates', async () => {
   await add({ provider: null, status: 'rejected' })
   const body = await (await c.get('/overview')).json() as any
   expect(body.providers).toEqual([
-    { provider: 'anthropic', calls: 1, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 0, attemptFailureRate: 0 },
-    { provider: 'openrouter', calls: 4, errors: 1, fallbacks: 3, errorRate: 0.25, fallbackRate: 0.75, failedAttempts: 0, attemptFailureRate: 0 },
+    { provider: 'anthropic', spend: 1, unknown: 0, calls: 1, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 0, attemptFailureRate: 0 },
+    { provider: 'openrouter', spend: 4, unknown: 0, calls: 4, errors: 1, fallbacks: 3, errorRate: 0.25, fallbackRate: 0.75, failedAttempts: 0, attemptFailureRate: 0 },
   ])
   expect(body.attemptsSampled).toBe(false)
 })
@@ -243,8 +259,8 @@ test('overview: failed attempts per provider come from the attempts column', asy
   })
   const body = await (await c.get('/overview')).json() as any
   expect(body.providers).toEqual([
-    { provider: 'A', calls: 0, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 1, attemptFailureRate: 1 },
-    { provider: 'B', calls: 1, errors: 0, fallbacks: 1, errorRate: 0, fallbackRate: 1, failedAttempts: 0, attemptFailureRate: 0 },
+    { provider: 'A', spend: 0, unknown: 0, calls: 0, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 1, attemptFailureRate: 1 },
+    { provider: 'B', spend: 1, unknown: 0, calls: 1, errors: 0, fallbacks: 1, errorRate: 0, fallbackRate: 1, failedAttempts: 0, attemptFailureRate: 0 },
   ])
   expect(body.attemptsSampled).toBe(false)
 })
@@ -301,7 +317,7 @@ test('rule-check rows are kept apart', async () => {
   expect(body.series.reduce((sum: number, r: { spend: number }) => sum + r.spend, 0)).toBe(2.5)
   expect(body.ruleChecks).toEqual({ spend: 0.5, calls: 2 })
   expect(body.topNamespaces.map((x: any) => x.namespace)).toEqual(['billing.invoice'])
-  expect(body.topActors.find((x: any) => x.actor === 'u9')).toEqual({ actor: 'u9', spend: 0.25, calls: 1 })
+  expect(body.topActors.find((x: any) => x.actor === 'u9')).toEqual({ actor: 'u9', spend: 0.25, calls: 1, unknown: 0 })
   expect(body.topModels.map((x: any) => x.model)).not.toContain('rule-model')
   expect(await ids('/logs')).toEqual([real.id])
   expect(await ids('/logs?namespace=gateway')).toEqual([])
@@ -460,6 +476,14 @@ test('overview series: calls with no namespace get their own line, apart from "o
   expect(only.series).toEqual([])
   await deps.db.deleteFrom('call_logs').where('namespace', '=', 'billing').execute()
   expect((await overview(deps.db, f)).series).toEqual([{ bucket: t0, namespace: '', spend: 3, calls: 1 }])
+})
+
+test('spending preserves missing token fields independently of genuine zero counts', async () => {
+  const { add, c } = await setup()
+  await add({ token_missing: 7, input_tokens: 0, output_tokens: 0 })
+  await add({ token_missing: 4, input_tokens: 42, output_tokens: 0 })
+  const page = await (await c.get('/spend')).json() as any
+  expect(page.rows[0]).toMatchObject({ calls: 2, input: 42, output: 0, cached: 0, missingInput: 1, missingOutput: 1, missingCached: 2 })
 })
 
 test('spending groups the actual provider and model within each app, including the long tail', async () => {

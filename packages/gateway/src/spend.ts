@@ -65,28 +65,30 @@ function scopeFilter(eb: Eb, scope: Scope): Expression<SqlBool> {
 const spendSum = (eb: Eb) => eb.fn.coalesce(eb.fn.sum('cost_usd'), sql.lit(0))
 const callCount = (eb: Eb) => eb.fn.countAll()
 
-export async function measure(db: Db, scope: Scope, metric: Metric, from: number, to: number): Promise<number> {
+export async function measure(db: Db, scope: Scope, metric: Metric, from: number, to: number, routedOnly = false): Promise<number> {
   let q = db.selectFrom('call_logs')
     .where('time', '>=', from).where('time', '<', to)
     .where((eb) => scopeFilter(eb, scope))
+  if (routedOnly) q = q.where('report_hash', 'is', null)
   if (metric === 'calls') q = q.where('status', 'in', COUNTED_STATUSES as ('ok' | 'failed' | 'aborted')[])
   const row = await q.select((eb) => (metric === 'spend' ? spendSum(eb) : callCount(eb)).as('value')).executeTakeFirst()
   return Number(row?.value ?? 0)
 }
 
 /** Spend or calls of one owner: their agents' calls plus their own calls. Alerts and caps both read an owner through this. */
-export const measureOwner = (db: Db, owner: string, metric: Metric, from: number, to: number): Promise<number> =>
-  measure(db, { type: 'owner', value: owner }, metric, from, to)
+export const measureOwner = (db: Db, owner: string, metric: Metric, from: number, to: number, routedOnly = false): Promise<number> =>
+  measure(db, { type: 'owner', value: owner }, metric, from, to, routedOnly)
 
 /** One value per distinct key of the column. Rows with a null key are left out. */
 export async function measureEach(
-  db: Db, type: Exclude<ScopeType, 'all'>, metric: Metric, from: number, to: number,
+  db: Db, type: Exclude<ScopeType, 'all'>, metric: Metric, from: number, to: number, routedOnly = false,
 ): Promise<Map<string, number>> {
   // For owners, a row with no owner_id counts for its actor (a human's own calls). Same row set as scopeFilter.
   const key = type === 'owner' ? sql<string | null>`COALESCE(owner_id, actor_id)` : sql<string | null>`${sql.ref(SCOPE_COLUMN[type])}`
   let q = db.selectFrom('call_logs')
     .where('time', '>=', from).where('time', '<', to)
     .where(key, 'is not', null)
+  if (routedOnly) q = q.where('report_hash', 'is', null)
   if (metric === 'calls') q = q.where('status', 'in', COUNTED_STATUSES as ('ok' | 'failed' | 'aborted')[])
   const rows = await q.groupBy(key)
     .select((eb) => [key.as('key'), (metric === 'spend' ? spendSum(eb) : callCount(eb)).as('value')])
@@ -115,11 +117,12 @@ export async function firstTimes(db: Db, type: 'namespace' | 'actor', keys: stri
 /** The biggest keys inside a scope, by spend (default) or by call count, then by key. A null key is left out. */
 export async function topBy(
   db: Db, scope: Scope, column: 'namespace' | 'actor_id', from: number, to: number, limit: number,
-  order: 'spend' | 'calls' = 'spend',
+  order: 'spend' | 'calls' = 'spend', routedOnly = false,
 ): Promise<{ key: string; spend: number; calls: number }[]> {
   const counted = sql.join(COUNTED_STATUSES.map((s) => sql.lit(s)))
   const rows = await db.selectFrom('call_logs')
     .where('time', '>=', from).where('time', '<', to)
+    .$if(routedOnly, q => q.where('report_hash', 'is', null))
     .where(column, 'is not', null)
     .where((eb) => scopeFilter(eb, scope))
     .groupBy(column)

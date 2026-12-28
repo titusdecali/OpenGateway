@@ -39,6 +39,7 @@ const STATUSES: readonly CallStatus[] = ['ok', 'rejected', 'failed', 'aborted']
 
 export interface ReportFilter {
   from: number; to: number // from is included, to is not
+  routedOnly?: boolean
   namespace?: string; namespaceExact?: string
   actor?: string; owner?: string; provider?: string; model?: string; tier?: string
   status?: CallStatus
@@ -96,6 +97,7 @@ function where(eb: Eb, f: ReportFilter, rules: RuleRows = 'auto'): Expression<Sq
     all.push(eb('namespace', '=', RULES_NAMESPACE))
   }
   if (rules === 'auto' && !namesRules) all.push(eb.or([eb('namespace', 'is', null), eb('namespace', '<>', RULES_NAMESPACE)]))
+  if (f.routedOnly) all.push(eb('report_hash', 'is', null))
   if (f.namespace !== undefined) {
     // substr instead of LIKE, so '_' and '%' in a name need no escaping.
     const prefix = `${f.namespace}.`
@@ -127,7 +129,7 @@ export type LogListRow = Omit<CallLogRow, 'attempts' | 'metadata'>
 const LIST_COLUMNS = [
   'id', 'time', 'latency_ms', 'status', 'request_id', 'namespace', 'tier', 'purpose',
   'actor_type', 'actor_id', 'owner_id', 'token_id', 'provider', 'provider_key_label', 'model',
-  'attempt_count', 'rule_id', 'rule_hits', 'input_tokens', 'output_tokens', 'cached_tokens',
+  'attempt_count', 'rule_id', 'rule_hits', 'token_missing', 'input_tokens', 'output_tokens', 'cached_tokens',
   'cost_usd', 'cost_source', 'error_code',
 ] as const satisfies readonly (keyof CallLogRow)[]
 
@@ -170,21 +172,23 @@ const callCount = () => countWhen(isCounted)
 const isError = sql`status IN ('failed', 'rejected')`
 const isFallback = sql`attempt_count > 1`
 
+const unknownCount = () => countWhen(sql`(cost_source IS NULL OR cost_source = 'partial') AND status <> 'rejected'`).as('unknown')
 const costSources = () => [
   sql<number>`SUM(CASE WHEN cost_source = 'provider_reported' THEN cost_usd ELSE 0 END)`.as('reported'),
   sql<number>`SUM(CASE WHEN cost_source IN ('computed', 'partial') THEN cost_usd ELSE 0 END)`.as('estimated'),
-  countWhen(sql`(cost_source IS NULL OR cost_source = 'partial') AND status <> 'rejected'`).as('unknown'),
+  unknownCount(),
 ]
 
 export interface Overview {
   totals: { reported: number; estimated: number; unknown: number; spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
   series: { bucket: number; namespace: string; spend: number; calls: number }[]
-  topNamespaces: { namespace: string; spend: number; calls: number }[]
-  topActors: { actor: string; spend: number; calls: number }[]
-  topModels: { model: string; spend: number; calls: number }[]
+  topNamespaces: { unknown?: number; namespace: string; spend: number; calls: number }[]
+  reportedApps?: { key: string; spend: number; calls: number; unknown: number }[]
+  topActors: { unknown?: number; actor: string; spend: number; calls: number }[]
+  topModels: { unknown?: number; model: string; spend: number; calls: number }[]
   agentsByOwner: { owner: string; email: string | null; spend: number; calls: number; agents: number; ownCalls: number; ownSpend: number }[]
   providers: {
-    provider: string; calls: number; errors: number; fallbacks: number; errorRate: number; fallbackRate: number
+    provider: string; spend: number; unknown: number; calls: number; errors: number; fallbacks: number; errorRate: number; fallbackRate: number
     failedAttempts: number; attemptFailureRate: number
   }[]
   /** True when more rows had attempts than the scan cap, so failedAttempts counts only the newest rows. */
@@ -225,14 +229,15 @@ async function totalSeries(db: Db, f: ReportFilter): Promise<Overview['previous'
   return rows.map((r) => ({ bucket: num(r.bucket), spend: num(r.spend), calls: num(r.calls) })).sort((a, b) => a.bucket - b.bucket)
 }
 
-async function topBy(db: Db, f: ReportFilter, column: 'namespace' | 'actor_id' | 'model', limit: number, rules: RuleRows = 'auto') {
+async function topBy(db: Db, f: ReportFilter, column: 'namespace' | 'actor_id' | 'model', limit: number, rules: RuleRows = 'auto', reportedOnly = false) {
   const rows = await db.selectFrom('call_logs')
     .where((eb) => where(eb, f, rules)).where(column, 'is not', null)
+    .$if(reportedOnly, q => q.where('report_hash', 'is not', null))
     .groupBy(column)
-    .select((eb) => [eb.ref(column).as('key'), spendSum(eb).as('spend'), callCount().as('calls')])
+    .select((eb) => [eb.ref(column).as('key'), unknownCount(), spendSum(eb).as('spend'), callCount().as('calls')])
     .orderBy('spend', 'desc').orderBy('calls', 'desc').orderBy('key', 'asc')
     .limit(limit).execute()
-  return rows.map((r) => ({ key: String(r.key), spend: num(r.spend), calls: num(r.calls) }))
+  return rows.map((r) => ({ key: String(r.key), spend: num(r.spend), calls: num(r.calls), unknown: num(r.unknown) }))
 }
 
 /** Rows grouped by time bucket. Integer division of the time works the same on both databases. */
@@ -325,7 +330,7 @@ async function providers(db: Db, f: ReportFilter, attemptScanCap: number): Promi
     db.selectFrom('call_logs')
       .where((eb) => where(eb, f)).where('provider', 'is not', null)
       .groupBy('provider')
-      .select((eb) => ['provider', callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks')])
+      .select((eb) => ['provider', spendSum(eb).as('spend'), unknownCount(), callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks')])
       .orderBy('provider', 'asc').limit(MAX_PROVIDERS).execute(),
     attemptStats(db, f, attemptScanCap),
   ])
@@ -337,7 +342,7 @@ async function providers(db: Db, f: ReportFilter, attemptScanCap: number): Promi
     const calls = num(r?.calls), errors = num(r?.errors), fallbacks = num(r?.fallbacks)
     const a = att.stats.get(provider) ?? { total: 0, failed: 0 }
     return {
-      provider, calls, errors, fallbacks, errorRate: calls ? errors / calls : 0, fallbackRate: calls ? fallbacks / calls : 0,
+      provider, spend: num(r?.spend), unknown: num(r?.unknown), calls, errors, fallbacks, errorRate: calls ? errors / calls : 0, fallbackRate: calls ? fallbacks / calls : 0,
       failedAttempts: a.failed, attemptFailureRate: a.total ? a.failed / a.total : 0,
     }
   })
@@ -347,20 +352,22 @@ async function providers(db: Db, f: ReportFilter, attemptScanCap: number): Promi
 export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?: number } = {}): Promise<Overview> {
   const span = f.to - f.from
   const before: ReportFilter = { ...f, from: f.from - span, to: f.from }
-  const [t, namespaces, actors, models, owners, provs, rc, localUsage, prevTotals, prevSeries] = await Promise.all([
+  const [t, namespaces, actors, models, owners, provs, rc, localUsage, prevTotals, prevSeries, reportedApps] = await Promise.all([
     totals(db, f),
     topBy(db, f, 'namespace', TOP_N), topBy(db, f, 'actor_id', TOP_N, 'include'), topBy(db, f, 'model', TOP_N),
     agentsByOwner(db, f), providers(db, f, opts.attemptScanCap ?? ATTEMPT_SCAN_CAP),
     db.selectFrom('call_logs').where((eb) => where(eb, f, 'only')).select((eb) => [spendSum(eb).as('spend'), callCount().as('calls')]).executeTakeFirst(),
     topLocalUsage(db, f.from, f.to),
     totals(db, before), totalSeries(db, before),
+    topBy(db, f, 'actor_id', TOP_N, 'auto', true),
   ])
   return {
     totals: t,
     series: await series(db, f, namespaces.slice(0, SERIES_NAMESPACES).map((n) => n.key)),
-    topNamespaces: namespaces.map((r) => ({ namespace: r.key, spend: r.spend, calls: r.calls })),
-    topActors: actors.map((r) => ({ actor: r.key, spend: r.spend, calls: r.calls })),
-    topModels: models.map((r) => ({ model: r.key, spend: r.spend, calls: r.calls })),
+    topNamespaces: namespaces.map((r) => ({ namespace: r.key, spend: r.spend, calls: r.calls, unknown: r.unknown })),
+    ...(reportedApps.length ? { reportedApps } : {}),
+    topActors: actors.map((r) => ({ actor: r.key, spend: r.spend, calls: r.calls, unknown: r.unknown })),
+    topModels: models.map((r) => ({ model: r.key, spend: r.spend, calls: r.calls, unknown: r.unknown })),
     agentsByOwner: owners, providers: provs.list, attemptsSampled: provs.sampled,
     ruleChecks: { spend: num(rc?.spend), calls: num(rc?.calls) },
     localUsage,
@@ -378,6 +385,9 @@ export async function spendBreakdown(db: Db, f: ReportFilter, offset = 0) {
       spendSum(eb).as('spend'), callCount().as('calls'),
       eb.fn.sum('input_tokens').as('input'), eb.fn.sum('output_tokens').as('output'),
       eb.fn.sum('cached_tokens').as('cached'),
+      countWhen(sql`(token_missing & 1) <> 0`).as('missingInput'),
+      countWhen(sql`(token_missing & 2) <> 0`).as('missingOutput'),
+      countWhen(sql`(token_missing & 4) <> 0`).as('missingCached'),
       ...costSources(),
     ])
     .groupBy(['namespace', 'provider', 'model'])
@@ -388,6 +398,7 @@ export async function spendBreakdown(db: Db, f: ReportFilter, offset = 0) {
     rows: rows.slice(0, size).map((r) => ({
       namespace: r.namespace, provider: r.provider, model: r.model, spend: num(r.spend),
       calls: num(r.calls), input: num(r.input), output: num(r.output), cached: num(r.cached),
+      missingInput: num(r.missingInput), missingOutput: num(r.missingOutput), missingCached: num(r.missingCached),
       reported: num(r.reported), estimated: num(r.estimated), unknown: num(r.unknown),
     })),
     more: rows.length > size,
