@@ -46,7 +46,7 @@ The server's own console log holds one line per start and per failed job, and **
 
 ## The `gw` tool
 
-The session lives only in `session.json` (mode 0600). The tool refuses an `http://` gateway address unless the host is `localhost`, `127.0.0.1`, or `[::1]` (or you pass `--insecure-http`). It opens the browser without a shell and only for an address on the gateway's own host. The Python helper refuses redirects, so the token never goes to another address. The TypeScript helper keeps one request id for each call across the OpenAI package's own retries.
+The session lives only in `session.json` (mode 0600). The tool refuses an `http://` gateway address unless the host is `localhost`, `127.0.0.1`, or `[::1]` (or you pass `--insecure-http`). It opens the browser without a shell and only for an address on the gateway's own host. The Python helper refuses redirects, so the token never goes to another address. The TypeScript helper turns off automatic OpenAI retries and preserves an explicit per-call request ID.
 
 ## Who can do what
 

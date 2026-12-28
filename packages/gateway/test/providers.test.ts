@@ -327,3 +327,9 @@ test('a 200 answer {"error":"boom"} is a ProviderError with that detail', async 
   expect(e).toBeInstanceOf(ProviderError)
   expect(e.status).toBe(502); expect(e.detail).toBe('boom')
 })
+
+test('a completed stream without token counts leaves the cost unknown', async () => {
+  const { stream, done } = tapSSE(chunked('data: [DONE]\n\n', 10))
+  await new Response(stream).text()
+  expect(await done).toMatchObject({ end: 'complete', usage: { incomplete: true } })
+})

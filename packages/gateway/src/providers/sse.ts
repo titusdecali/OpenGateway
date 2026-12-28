@@ -26,7 +26,7 @@ const MAX_LINE_CHARS = 8 * 1024 * 1024
 
 const LINE_END = /\r\n|\n|\r/g
 
-const ZERO_USAGE: Usage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, reportedCostUsd: null }
+const ZERO_USAGE: Usage = readUsage(undefined)
 
 const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : 'stream read failed')
 

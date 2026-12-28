@@ -3,7 +3,6 @@
 // An engineer makes only their own token, inside their grant, through the own-token route.
 import type { Role } from './api'
 import { t } from './i18n'
-import { snippets } from './pages/setup/snippets'
 
 export interface TokenForm {
   actorType: 'human' | 'agent'
@@ -127,9 +126,4 @@ export function pickExampleNamespace(patterns: string[], known: string[]): strin
   if (exact) return exact
   const first = patterns[0] ?? '*'
   return first === '*' ? 'your-app' : `${first.replace(/\.?\*$/, '')}.your-app`
-}
-
-/** The curl line shown once beside a new token. It runs as pasted, when the namespace exists. */
-export function tokenExample(o: { origin: string; token: string; namespaces: string[]; known: string[]; tiers: string[] | null }): string {
-  return snippets('curl', { origin: o.origin, token: o.token, namespace: pickExampleNamespace(o.namespaces, o.known), tier: o.tiers?.[0] ?? 'fast-cheap' })
 }

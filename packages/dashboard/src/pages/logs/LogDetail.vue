@@ -91,9 +91,9 @@ const fields = computed<[string, string][]>(() => {
     ...(who.value.owner === null ? [] : [[t('Owner'), who.value.owner] as [string, string]]),
     [t('Provider key'), r.provider_key_label ?? DASH],
     [t('Tokens'), tokens],
-    [t('Cost'), r.cost_source
+    [t('Cost'), r.cost_source === 'partial' ? t('{cost} (partial)', { cost: money(r.cost_usd) }) : r.cost_source
       ? t(r.cost_source === 'computed' ? '{cost} (computed from the model list price)' : '{cost} (reported by the provider)', { cost: money(r.cost_usd) })
-      : money(r.cost_usd)],
+      : r.status === 'rejected' ? money(r.cost_usd) : t('Unknown cost')],
     [t('Response time'), duration(r.latency_ms)],
   ]
   if (r.error_code) out.push([t('Error code'), r.error_code])

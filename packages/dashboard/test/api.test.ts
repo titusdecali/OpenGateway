@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, runCall, setUnauthorizedHandler } from '../src/api'
+import { allPages, api, ApiError, runCall, setUnauthorizedHandler } from '../src/api'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
@@ -9,6 +9,15 @@ afterEach(() => {
 })
 
 describe('api', () => {
+  it('loads all access pages with the original scope and a safely encoded cursor', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(200, { items: ['first'], nextCursor: 'next+page' }))
+      .mockResolvedValueOnce(json(200, { items: ['last'], nextCursor: null }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await allPages('/namespaces', { from: 123 })).toEqual({ items: ['first', 'last'], nextCursor: null })
+    expect(fetchMock.mock.calls[1]![0]).toBe('/admin/api/namespaces?from=123&limit=200&cursor=next%2Bpage')
+  })
+
   it('sends x-gw-csrf: 1 and a JSON body on a write', async () => {
     const fetchMock = vi.fn(async () => json(201, { name: 'support.chat' }))
     vi.stubGlobal('fetch', fetchMock)

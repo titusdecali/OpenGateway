@@ -1,28 +1,63 @@
-# Bringing the gateway into a company
+# Connect an app and check its AI spend
 
-For the person who installs the gateway for a business with more than one app. The README covers the setup steps; this page covers what changes, and how to plan namespaces and tokens across several apps.
+Start with one server-side feature, such as support chat. You’re done when a request **from that feature** appears in **Calls** under the right app and model.
 
-## What changes for the company
+- **No gateway yet?** [Install it](../README.md#set-it-up-for-your-company) or [give the setup prompt to a coding agent](../SETUP_PROMPT.md).
+- **Already finished the wizard?** Use the access key it just created. Skip to step 2.
+- **Joining a team?** Ask your admin for a key limited to your app, its gateway address and an allowed model choice. Have the key delivered through your team’s secret manager.
 
-| Before | After |
-|---|---|
-| Each app and engineer holds a provider key. | Provider keys are stored only in the gateway, encrypted. Apps and engineers hold gateway tokens. |
-| Spend shows up on the provider's invoice, as one number. | Every call is one log row with a feature name, a caller, a model, and a cost. |
-| Nobody hears about a runaway job until the invoice. | Caps stop calls at a limit. Alerts send an email when spend passes a limit. |
-| Changing a model means changing code in each app. | Apps ask for a tier such as `fast-cheap`. An admin changes which model a tier means. |
-| A person who leaves still knows the key. | An admin turns the person off or revokes one token. The provider key does not change. |
+## 1. Give the feature its own name and limit
 
-Read [the honest limit](../README.md#the-honest-limit) first. A gateway token can spend money, so caps and alerts are the real guard.
+In **Access → Apps → Add app**, enter a name. Check the short name under **For engineers**. This is the name you’ll see in reports. Dots group related features.
 
-## Plan before you touch any app
+| Short name | What it measures |
+| --- | --- |
+| `support.chat` | Replies to customers |
+| `support.summary` | Ticket summaries |
+| `billing.invoices` | Reading invoices |
 
-For the setup steps themselves, with screenshots, see the README: [Set it up for your company](../README.md#set-it-up-for-your-company) goes from an empty host to the team signed in and caps set, and [Use it in your app](../README.md#use-it-in-your-app) covers calling it from code. This is the planning advice that walkthrough leaves out, for a company with more than one app.
+Register the parent `support` too if you want a shared budget. A limit on `support` covers both support features. Separate keys let you revoke one feature without disrupting the other.
 
-- **Name the features before you touch any app.** A namespace names one feature or project, for example `billing.invoice-summary` or `support.reply-draft`. Spend, caps, alerts, and rules are tracked per namespace. A dot makes a child, so a cap on `billing` covers everything under it. Write the list of namespaces first: one per feature gives a useful dashboard, one for the whole company gives one number.
-- **One token per app or agent, stored like any other secret.** Limit it to its own namespaces and tiers, set a daily and a monthly cap, and name an owner, the person who answers for it. Store it where that app's other secrets are stored. Engineers sign in with `gw login` and get their own short-lived tokens with `gw token` instead; see [cli.md](cli.md).
-- **Move one app at a time.** Run it, then open **Calls** and check that the row shows the right namespace, caller, model, and cost, before moving the next one.
-- **Remove the old provider keys once every app has moved.** Make a new key at each provider, put it in the gateway, and delete the old key at the provider. From then on, a key that was copied in the past does not work.
+**Create app and send a test message** creates a key and sends a potentially billable request. Save the key immediately. You only see it once. For an existing app, use **Access → Access keys → New access key** if you need a replacement. Update the app and revoke the old key.
 
-## Before you rely on it
+The wizard offers a $20 monthly limit you can edit or leave blank. Apps added later need their own limit. In **Alerts and limits → New spending limit**, check the selected app, amount and period. A spending limit stops new calls once recorded spending reaches it. An alert only notifies you. Calls in progress can take you over. Limits reset on UTC calendar boundaries. [How limits work](budgets-and-alerts.md)
 
-This release was tested with a local stand-in for the AI providers. [first-real-run.md](first-real-run.md) lists the checks to run with your own keys and accounts before production: one real call per provider, sign-in, the email sender, and the host.
+## 2. Change three settings in your app
+
+Use a server-side client that supports **OpenAI Chat Completions** and a custom base URL. If your app only supports the Responses API or another protocol, use a Chat Completions adapter in the backend. Keep keys out of browsers, mobile builds, source control and chat.
+
+| App setting | What to enter |
+| --- | --- |
+| Base URL | Copy **Gateway address**, including `/v1` exactly once. Example: `https://gateway.example.com/v1` |
+| API key | The app’s **access key** (`gw_…`). Keep the provider key in OpenGateway. |
+| Model | Copy **Model**. The wizard tests `cheapest`, which can cost money. For a restricted key, use an allowed choice. |
+
+Save the changes and restart or redeploy the app if it reads settings at startup. A key for one exact app needs no extra headers. For a wildcard or multi-app key, send `X-GW-Namespace` with a registered short name on each request. For example, use `X-GW-Namespace: support.chat`.
+
+**Writing code?** See the [curl, TypeScript and Python examples](../README.md#call-it). The raw endpoint is `POST /v1/chat/completions`. The gateway also has a [native request format](envelope.md).
+
+## 3. Verify a real app request
+
+1. Send one short, non-sensitive message through your app. Note the time. The wizard’s test only confirms the gateway can reach a provider.
+2. As an admin or viewer, open **Calls**. Filter by app and open the new row. Check the time, caller, status, actual model, provider, token counts and cost. A model choice such as `cheapest` can resolve to different models over time.
+3. Open **Overview → Spend by app and model**. Choose the date range and app. Expand a row to see its cost sources, average per call and cached input. **View these calls** opens that exact app, provider, model and time window. Use **Export CSV** in Calls for reconciliation.
+4. Confirm the limit in **Alerts and limits**. If you need email, configure and test the sender in **Settings**.
+
+![Example showing the expanded cost breakdown for eng.code-review](screenshots/spend.jpg)
+
+In this sample, `eng.code-review` sent 226 calls to Claude Sonnet 4.5 through Anthropic. The gateway estimated **$18.65** from usage and prices. Two calls lack complete costs, so the average is hidden. **$0.00 provider reported** means no provider-reported dollars were included in that subtotal. It does not mean the calls were free.
+
+**Reading the amount.** Spend is recorded in USD. Some providers report the charge. Otherwise OpenGateway estimates it from token usage and model prices. Cached tokens are included in input. An incomplete amount can miss charges, including interrupted requests. Check the provider’s invoice for final charges and credit balance. Only traffic routed through this gateway is counted here.
+
+## If the first call fails
+
+| Symptom | First thing to check |
+| --- | --- |
+| No new row | Verify the app loaded the new settings, can reach the gateway and uses Chat Completions. Check `/healthz` at the gateway root. In a container, `localhost` refers to that container. |
+| 401 | Use the app’s active access key. Check whether it expired, was revoked or its owner was disabled. |
+| Missing or disallowed app | Check the short name, key permissions and `X-GW-Namespace` for multi-app keys. |
+| No model available | Check the provider key and active models under **Models**. Use the choice the wizard tested if the key permits it. |
+| Budget exceeded | Read the reset time. Check app, key and shared limits before changing anything. |
+| Timeout or provider error | Inspect **Calls** and the provider’s usage before retrying. The first attempt may have been billed. |
+
+Move one feature at a time. Keep a rollback path while verifying each change. After all direct users of a provider key have migrated, rotate that key in the gateway and retire the old one at the provider. [Production checks](first-real-run.md)

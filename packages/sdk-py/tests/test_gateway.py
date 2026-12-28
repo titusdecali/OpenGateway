@@ -310,6 +310,8 @@ class RedirectTest(unittest.TestCase):
         finally:
             front.shutdown()
             target.shutdown()
+            front.server_close()
+            target.server_close()
 
 if __name__ == "__main__":
     unittest.main()

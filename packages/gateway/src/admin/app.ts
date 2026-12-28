@@ -7,7 +7,6 @@ import { describeError, errorBody, fail, GatewayError } from '../errors'
 import type { Deps } from '../pipeline'
 import { hashToken } from '../tokens'
 import { clientAddress, csrfGuard, endSession, headerSession, isSecure, normalizeEmail, publicUser, readBody, requireRole, SESSION_COOKIE, sessionUser, startSession, type AdminEnv } from './session'
-import { openClaimWindow } from '../instance'
 import { rememberAddress } from '../site'
 import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, verifyPassword } from './password'
 import {
@@ -73,8 +72,7 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     const setup = await needsSetup(deps.db)
     return c.json({
       needsSetup: setup,
-      // In the first hour after the first start, the person who deployed claims the gateway with no code.
-      setupNeedsCode: setup && !(await openClaimWindow(deps.db, deps.now())),
+      setupNeedsCode: setup,
       signedIn: user !== null,
       ...(user ? { user: publicUser(user) } : {}),
       signIn: { email: true, password: true, emailDelivery: deps.email !== null && deps.emailFrom !== null, oidc: deps.oidc ? Object.keys(deps.oidc) : [] },
@@ -85,8 +83,8 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     const body = await readBody(c, z.strictObject({ code: z.string().max(40).optional(), email, name: personName, password: newPassword }))
     if (!(await needsSetup(deps.db))) throw fail('setup_done', 'Setup is already done.', 'Sign in at /admin.')
     const code = body.code?.trim() ?? ''
-    if (code === '' ? !(await openClaimWindow(deps.db, deps.now())) : !(await useSetupCode(deps, code))) {
-      throw fail('forbidden', code === '' ? 'This gateway was started more than an hour ago, so it needs the setup code.' : 'The setup code is not right, or it has expired.',
+    if (code === '' || !(await useSetupCode(deps, code))) {
+      throw fail('forbidden', code === '' ? 'Enter the setup code from the server log.' : 'The setup code is not right, or it has expired.',
         deps.setupCodeRenews
           ? 'Read the newest "Setup code" line in the server log. After 10 wrong tries a new code appears in the server log within the hour.'
           : 'Read the newest "Setup code" line in the server log. Restart the server for a fresh code.')

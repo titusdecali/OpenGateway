@@ -2,12 +2,12 @@
 // (packages/gateway/src/admin/routes-reports.ts and reports.ts). Kept apart from api.ts so the pages
 // built at the same time do not edit one file.
 
-import { api, ApiError, type CallAttempt, type GatewayToken, type LogRow } from './api'
+import { allPages, api, ApiError, type CallAttempt, type GatewayToken, type LogRow } from './api'
 import { t } from './i18n'
 import { session } from './session'
 
 export interface Overview {
-  totals: { spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
+  totals: { reported?: number; estimated?: number; unknown?: number; spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
   series: { bucket: number; namespace: string; spend: number; calls: number }[]
   topNamespaces: { namespace: string; spend: number; calls: number }[]
   topActors: { actor: string; spend: number; calls: number }[]
@@ -50,7 +50,7 @@ export const RULES_NAMESPACE = 'gateway.rules'
 /** The gateway's own report questions are logged under this app (gateway/src/admin/insights.ts). */
 export const INSIGHTS_NAMESPACE = 'gateway.insights'
 /** An app's name as shown on screen. The gateway's own report calls get a plain name. */
-export const appLabel = (namespace: string): string => (namespace === INSIGHTS_NAMESPACE ? t('Reports and Ask') : namespace)
+export const appLabel = (namespace: string): string => (namespace === INSIGHTS_NAMESPACE ? t('Reports and Ask') : namespace === RULES_NAMESPACE ? t('Rule checks') : namespace)
 
 /** The calls a log list matches. The overview counts the same rows, plus the rule-check rows it adds. */
 export function matchedCalls(o: Overview, namespaceFilter: string | undefined): number {
@@ -109,7 +109,7 @@ let agentOwners: Promise<Map<string, string>> | null = null
  */
 export function loadAgentOwners(): Promise<Map<string, string>> {
   if (session.state?.user?.role !== 'admin') return Promise.resolve(new Map())
-  agentOwners ??= api<{ items: GatewayToken[] }>('/tokens', { query: { limit: 200 } })
+  agentOwners ??= allPages<GatewayToken>('/tokens')
     .then((p) => new Map(p.items.filter((t) => t.actor_type === 'agent' && t.owner_id).map((t) => [t.actor_id, t.owner_id!])))
     .catch(() => {
       agentOwners = null

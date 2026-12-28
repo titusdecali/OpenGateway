@@ -13,7 +13,7 @@ Use this on one machine that has Docker: a laptop, a VM, or a server. It starts 
 
    ```
    cd deploy
-   cp .env.example .env
+   test -e .env || cp .env.example .env
    ```
 
 2. Put two secrets in `deploy/.env`. Make each one with the command shown, and paste the output after the `=`.
@@ -26,6 +26,8 @@ Use this on one machine that has Docker: a laptop, a VM, or a server. It starts 
    Keep `GW_MASTER_KEY` somewhere safe. Without it, the provider keys you store cannot be read again.
 
 3. Set `PUBLIC_URL` in the same file to the address people will type. On your own machine, keep `http://localhost:8787`.
+
+   If port 8787 is busy, change the mapping in `deploy/docker-compose.yml` to `127.0.0.1:18787:8787` and set `PUBLIC_URL=http://localhost:18787` in `deploy/.env`. Use port 18787 in the URLs below. Leave the container port at 8787.
 
 4. Start it.
 
@@ -59,12 +61,10 @@ curl http://localhost:8787/healthz
 
 Expected: `{"ok":true}`. If you get `{"ok":false}` with status 503, the gateway cannot reach Postgres. Run `docker compose logs postgres gateway`.
 
-Open http://localhost:8787 within an hour of the first start. The setup page asks for your name, email and a password, then your provider key, the models to allow, and your first app.
-
-After that hour, setup asks for a one-time code from the log, so a stranger cannot take over the gateway:
+Open http://localhost:8787/admin. Enter your name, email, password and the latest one-time setup code. Read the code privately from the `deploy/` directory.
 
 ```
-docker compose logs gateway | grep "Setup code"
+docker compose logs gateway | grep "Setup code" | tail -1
 ```
 
 Expected: a line like `Setup code: ABCD-EFGH (open http://localhost:8787/admin to finish setup)`. Type the code on the setup page.

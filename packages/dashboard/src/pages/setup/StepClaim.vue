@@ -8,8 +8,7 @@ import GwField from '../../components/GwField.vue'
 import { refreshState, session } from '../../session'
 
 // Step 1: the owner makes their account: name, email, and a password the browser can save.
-// In the first hour after the gateway first starts, nothing else is asked. After that hour, the
-// setup code from the server log is asked too. The password and code live in this component only
+// The password and setup code live in this component only
 // and are cleared once they are used.
 const emit = defineEmits<{ done: [] }>()
 
@@ -85,7 +84,6 @@ async function onClaim() {
   } catch (e) {
     if (e instanceof ApiError) {
       error.value = e
-      // The hour may have passed while the form was open: ask the gateway again so the code field appears.
       if (e.code === 'forbidden') await refreshState()
     }
   } finally {

@@ -82,7 +82,7 @@ type Eb = ExpressionBuilder<DB, 'call_logs'>
 /**
  * auto: hide rule-check rows unless the filter names their namespace.
  * include: keep them, because spend limits count them.
- * only: just those rows, whatever namespace filter is set.
+ * only: just those rows inside the same filter as the total.
  */
 type RuleRows = 'auto' | 'include' | 'only'
 
@@ -94,15 +94,14 @@ function where(eb: Eb, f: ReportFilter, rules: RuleRows = 'auto'): Expression<Sq
   const namesRules = f.namespace === RULES_NAMESPACE || f.namespaceExact === RULES_NAMESPACE
   if (rules === 'only') {
     all.push(eb('namespace', '=', RULES_NAMESPACE))
-  } else {
-    if (rules === 'auto' && !namesRules) all.push(eb.or([eb('namespace', 'is', null), eb('namespace', '<>', RULES_NAMESPACE)]))
-    if (f.namespace !== undefined) {
-      // substr instead of LIKE, so '_' and '%' in a name need no escaping.
-      const prefix = `${f.namespace}.`
-      all.push(eb.or([eb('namespace', '=', f.namespace), sql<SqlBool>`substr(namespace, 1, ${Array.from(prefix).length}) = ${prefix}`]))
-    }
-    if (f.namespaceExact !== undefined) all.push(eb('namespace', '=', f.namespaceExact))
   }
+  if (rules === 'auto' && !namesRules) all.push(eb.or([eb('namespace', 'is', null), eb('namespace', '<>', RULES_NAMESPACE)]))
+  if (f.namespace !== undefined) {
+    // substr instead of LIKE, so '_' and '%' in a name need no escaping.
+    const prefix = `${f.namespace}.`
+    all.push(eb.or([eb('namespace', '=', f.namespace), sql<SqlBool>`substr(namespace, 1, ${Array.from(prefix).length}) = ${prefix}`]))
+  }
+  if (f.namespaceExact !== undefined) all.push(eb('namespace', '=', f.namespaceExact))
   if (f.actor !== undefined) all.push(eb('actor_id', '=', f.actor))
   // An owner's rows: their agents' calls, and their own calls (no owner_id, their user id as actor_id). Same as spend.ts.
   if (f.owner !== undefined) all.push(eb.or([eb('owner_id', '=', f.owner), eb.and([eb('actor_id', '=', f.owner), eb('owner_id', 'is', null)])]))
@@ -171,8 +170,14 @@ const callCount = () => countWhen(isCounted)
 const isError = sql`status IN ('failed', 'rejected')`
 const isFallback = sql`attempt_count > 1`
 
+const costSources = () => [
+  sql<number>`SUM(CASE WHEN cost_source = 'provider_reported' THEN cost_usd ELSE 0 END)`.as('reported'),
+  sql<number>`SUM(CASE WHEN cost_source IN ('computed', 'partial') THEN cost_usd ELSE 0 END)`.as('estimated'),
+  countWhen(sql`(cost_source IS NULL OR cost_source = 'partial') AND status <> 'rejected'`).as('unknown'),
+]
+
 export interface Overview {
-  totals: { spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
+  totals: { reported: number; estimated: number; unknown: number; spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
   series: { bucket: number; namespace: string; spend: number; calls: number }[]
   topNamespaces: { namespace: string; spend: number; calls: number }[]
   topActors: { actor: string; spend: number; calls: number }[]
@@ -197,12 +202,13 @@ export interface Overview {
 async function totals(db: Db, f: ReportFilter): Promise<Overview['totals']> {
   const t = await db.selectFrom('call_logs').where((eb) => where(eb, f, 'include'))
     .select((eb) => [
-      spendSum(eb).as('spend'), callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks'),
+      ...costSources(), spendSum(eb).as('spend'), callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks'),
       countWhen(sql`status = 'rejected'`).as('rejected'),
       eb.fn.coalesce(sql<number>`SUM(CASE WHEN namespace = ${RULES_NAMESPACE} THEN 0 ELSE cost_usd END)`, sql.lit(0)).as('plain_spend'),
     ])
     .executeTakeFirst()
   return {
+    reported: num(t?.reported), estimated: num(t?.estimated), unknown: num(t?.unknown),
     spend: num(t?.spend), calls: num(t?.calls), errors: num(t?.errors), fallbacks: num(t?.fallbacks),
     rejected: num(t?.rejected), spendWithoutRuleChecks: num(t?.plain_spend),
   }
@@ -234,9 +240,10 @@ async function series(db: Db, f: ReportFilter, topNames: string[]): Promise<Over
   const size = f.to - f.from <= HOURLY_MAX_SPAN_MS ? HOUR_MS : DAY_MS
   // A literal, not a parameter: the same text must appear in SELECT and GROUP BY.
   const bucket = sql<number>`(time / ${sql.lit(size)}) * ${sql.lit(size)}`
-  // No named namespace (every call lacks one): skip the IN list, which cannot be empty.
-  const named = topNames.length === 0 ? [] : await db.selectFrom('call_logs')
-    .where((eb) => where(eb, f)).where('namespace', 'in', topNames)
+  // Rule checks count toward spend, even when the app rankings omit them.
+  const names = topNames.includes(RULES_NAMESPACE) ? topNames : [...topNames, RULES_NAMESPACE]
+  const named = await db.selectFrom('call_logs')
+    .where((eb) => where(eb, f, 'include')).where('namespace', 'in', names)
     .groupBy([bucket, 'namespace'])
     .select((eb) => [bucket.as('bucket'), 'namespace', spendSum(eb).as('spend'), callCount().as('calls')])
     .execute()
@@ -247,7 +254,7 @@ async function series(db: Db, f: ReportFilter, topNames: string[]): Promise<Over
     .execute()
   // Two more lines: namespaces past the named ones ('other'), and calls that carry no namespace (NO_NAMESPACE).
   const [other, none] = await Promise.all([
-    topNames.length === 0 ? Promise.resolve([]) : rest((eb) => eb.and([eb('namespace', 'is not', null), eb('namespace', 'not in', topNames)])),
+    topNames.length === 0 ? Promise.resolve([]) : rest((eb) => eb.and([eb('namespace', 'is not', null), eb('namespace', 'not in', names)])),
     rest((eb) => eb('namespace', 'is', null)),
   ])
   const last = (name: string) => (name === NO_NAMESPACE ? 2 : name === 'other' ? 1 : 0)
@@ -358,6 +365,32 @@ export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?:
     ruleChecks: { spend: num(rc?.spend), calls: num(rc?.calls) },
     localUsage,
     previous: { from: before.from, to: before.to, totals: prevTotals, series: prevSeries },
+  }
+}
+
+// Group the original log rows before paging. The top-ten lists lose both the long tail
+// and the relationship between an app, its provider and the model that actually answered.
+export async function spendBreakdown(db: Db, f: ReportFilter, offset = 0) {
+  const size = 6
+  const rows = await db.selectFrom('call_logs').where((eb) => where(eb, f, 'include'))
+    .select(['namespace', 'provider', 'model'])
+    .select((eb) => [
+      spendSum(eb).as('spend'), callCount().as('calls'),
+      eb.fn.sum('input_tokens').as('input'), eb.fn.sum('output_tokens').as('output'),
+      eb.fn.sum('cached_tokens').as('cached'),
+      ...costSources(),
+    ])
+    .groupBy(['namespace', 'provider', 'model'])
+    .having(sql<SqlBool>`SUM(CASE WHEN status <> 'rejected' THEN 1 ELSE 0 END) > 0 OR SUM(cost_usd) > 0`)
+    .orderBy('spend', 'desc').orderBy('namespace').orderBy('provider').orderBy('model')
+    .limit(size + 1).offset(offset).execute()
+  return {
+    rows: rows.slice(0, size).map((r) => ({
+      namespace: r.namespace, provider: r.provider, model: r.model, spend: num(r.spend),
+      calls: num(r.calls), input: num(r.input), output: num(r.output), cached: num(r.cached),
+      reported: num(r.reported), estimated: num(r.estimated), unknown: num(r.unknown),
+    })),
+    more: rows.length > size,
   }
 }
 

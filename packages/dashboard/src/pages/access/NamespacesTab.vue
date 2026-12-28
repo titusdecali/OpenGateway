@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
-import { api, ApiError, type GatewayToken, type Namespace, type Page } from '../../api'
+import { allPages, api, ApiError, type GatewayToken, type Namespace } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
@@ -14,7 +14,7 @@ import { useLoad } from '../../use-load'
 
 // Apps: one short name for each use of AI. Calls and spend are the last 30 days, the same window
 // and the same call definition as Overview's "Last 30 days" (round 12 finding 2), so the numbers agree.
-const list = useLoad(() => api<Page<Namespace>>('/namespaces', { query: { limit: 200, from: presetSpan('30d', Date.now()).from } }))
+const list = useLoad(() => allPages<Namespace>('/namespaces', { from: presetSpan('30d', Date.now()).from }))
 const rows = computed(() => list.data.value?.items ?? [])
 
 const columns = computed<GwColumn<Namespace>[]>(() => [
@@ -27,7 +27,7 @@ const columns = computed<GwColumn<Namespace>[]>(() => [
 const adding = ref(false)
 // A new number each time the panel opens, so the form starts empty and no old key is left in it.
 const addRun = ref(0)
-const tokens = useLoad(() => api<Page<GatewayToken>>('/tokens', { query: { limit: 200 } }))
+const tokens = useLoad(() => allPages<GatewayToken>('/tokens'))
 const user = computed(() => session.state?.user ?? null)
 
 function onAdd() { addRun.value += 1; adding.value = true }
@@ -68,7 +68,7 @@ const appKeys = computed(() => {
     k.revoked_at === null && (k.expires_at === null || k.expires_at > now) && k.allowed_namespaces.some((p) => names(p, app)))
 })
 const newKeyLink = computed(() => ({ path: '/access', query: { tab: 'tokens', new: '1', app: open.value?.name ?? '' } }))
-const callsLink = computed(() => ({ path: '/logs', query: { namespace: open.value?.name ?? '' } }))
+const callsLink = computed(() => ({ path: '/logs', query: { namespace_exact: open.value?.name ?? '' } }))
 function onPanelClose() { open.value = null }
 
 function onAskDelete() { askDelete.value = true }
@@ -124,6 +124,7 @@ function onRetry() { void list.reload() }
           <p v-else class="muted">{{ t('No access key names this app yet. Keys for all apps can call it too.') }}</p>
           <p class="app-links">
             <RouterLink class="card-link" :to="newKeyLink">{{ t('New access key for this app') }}</RouterLink>
+            <RouterLink class="card-link" :to="{ path: '/overview', query: { namespace_exact: open.name } }">{{ t('Spend by app and model') }}</RouterLink>
             <RouterLink class="card-link" :to="callsLink">{{ t("See this app's calls") }}</RouterLink>
           </p>
         </section>

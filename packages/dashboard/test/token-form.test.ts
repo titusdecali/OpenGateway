@@ -1,5 +1,6 @@
+import { snippets } from '../src/pages/setup/snippets'
 import { describe, expect, it } from 'vitest'
-import { buildTokenRequest, expiryOptions, parseList, pickExampleNamespace, tokenExample, type TokenContext, type TokenForm } from '../src/token-form'
+import { buildTokenRequest, expiryOptions, parseList, pickExampleNamespace, type TokenContext, type TokenForm } from '../src/token-form'
 
 const form = (over: Partial<TokenForm> = {}): TokenForm => ({
   actorType: 'human', actorId: 'u-ada', ownerId: null, label: 'laptop', namespaces: 'billing.*, support.chat',
@@ -96,15 +97,16 @@ describe('the example call', () => {
     expect(pickExampleNamespace(['ops.*'], [])).toBe('ops.your-app')
   })
 
-  it('makes a curl line that holds the token, the address, the namespace and a tier', () => {
-    const text = tokenExample({ origin: 'https://gw.example.com', token: 'gw_abc123', namespaces: ['billing.*'], known: ['billing.invoices'], tiers: ['smartest', 'cheapest'] })
-    expect(text).toContain('curl https://gw.example.com/v1/run')
-    expect(text).toContain('Authorization: Bearer gw_abc123')
-    expect(text).toContain('"namespace": "billing.invoices"')
-    expect(text).toContain('"tier": "smartest"')
-  })
-
-  it('uses a default tier when the token names none', () => {
-    expect(tokenExample({ origin: 'http://x', token: 't', namespaces: ['a'], known: [], tiers: null })).toContain('"tier": "fast-cheap"')
+  it('keeps keys out of copied code and identifies the app only when needed', () => {
+    const example = { origin: 'https://gw.example.com', namespace: 'billing.invoices', tier: 'smartest', token: 'gw_private' }
+    for (const lang of ['openai', 'ts', 'py', 'curl'] as const) {
+      expect(snippets(lang, example)).not.toContain('X-GW-Namespace')
+      const code = snippets(lang, { ...example, needsNamespace: true })
+      expect(code).toContain('GW_TOKEN')
+      expect(code).not.toContain(example.token)
+      expect(code).toContain(example.tier)
+      expect(code).toContain(example.namespace)
+      expect(code).toContain(lang === 'curl' ? '"namespace"' : 'X-GW-Namespace')
+    }
   })
 })

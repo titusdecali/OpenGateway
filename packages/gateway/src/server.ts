@@ -78,7 +78,6 @@ const deps: Deps = {
 
 Object.assign(deps, await deps.site!.get(deps))
 
-// The first start opens one hour to claim the gateway in the browser with no code.
 await ensureInstance(db, Date.now())
 // While no user exists, the first admin can also be created with a one-time code. It is printed here and nowhere else.
 const setupCode = await ensureSetupCode(deps)

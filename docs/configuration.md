@@ -55,7 +55,7 @@ If you lose the master key, stored provider keys cannot be read. Add them again 
 
 ## First-time setup
 
-1. Start the gateway and open its address within an hour. The setup page asks for a name, email and password, and that person becomes the first admin. After that hour it also asks for the one-time setup code the gateway prints in the log: `Setup code: ABCD-EFGH (open https://gateway.example.com/admin to finish setup)`.
+1. Start the gateway. Find the latest `Setup code` in its private log. At `/admin`, enter the code, name, email and password to create the first admin.
 2. Add the provider key. It is stored encrypted and never shown again. Only its last 4 characters show.
 3. Choose the models: allow all of them, or choose one by one. The gateway gets each provider's model list and prices first. See [tiers-and-catalog.md](tiers-and-catalog.md).
 4. Connect the first app. This makes a namespace and a gateway token for it, and sends one test call. See [envelope.md](envelope.md).

@@ -24,6 +24,18 @@ export class ApiError extends Error {
 /** A list endpoint's page. */
 export interface Page<T> { items: T[]; nextCursor: string | null }
 
+/** Fetch every page before deriving counts or deciding that a key or person is missing. */
+export async function allPages<T>(path: string, query: Query = {}): Promise<Page<T>> {
+  const items: T[] = []
+  let cursor: string | null = null
+  do {
+    const page: Page<T> = await api<Page<T>>(path, { query: { ...query, limit: 200, cursor } })
+    items.push(...page.items)
+    cursor = page.nextCursor
+  } while (cursor)
+  return { items, nextCursor: null }
+}
+
 type Query = Record<string, string | number | boolean | null | undefined>
 
 export interface RequestOptions {
@@ -152,7 +164,7 @@ export type Tier = (typeof TIERS)[number]
 export interface RunAnswer {
   request_id: string; model: string; provider: string
   output: { text: string; finish_reason: string | null }
-  usage: { input_tokens: number; output_tokens: number; cached_tokens: number; cost_usd: number; cost_source: string | null }
+  usage: { input_tokens: number; output_tokens: number; cached_tokens: number; cost_usd: number | null; cost_source: string | null }
 }
 
 /** A test call with a gateway token. The token is passed in and kept nowhere. */
@@ -187,11 +199,11 @@ export interface AskPlan {
 
 /** The answer of POST /insights/ask. `range` holds the days the numbers cover, both included, as YYYY-MM-DD. */
 export interface AskAnswer {
-  text: string; chart: AskChart | null; model: string; costUsd: number
+  text: string; chart: AskChart | null; model: string; costUsd: number | null
   range: { from: string; to: string }
   /** Missing from gateways before it was added. */
   plan?: AskPlan
 }
 
 /** The answer of POST /insights/report. `range` is missing from gateways before it was added. */
-export interface ReportAnswer { text: string; model: string; costUsd: number; range?: { from: string; to: string } }
+export interface ReportAnswer { text: string; model: string; costUsd: number | null; range?: { from: string; to: string } }

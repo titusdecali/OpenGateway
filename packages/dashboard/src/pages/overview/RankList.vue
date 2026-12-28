@@ -76,7 +76,7 @@ function onToggle() {
       <h2 class="card-title" :title="titleHint">{{ title }}</h2>
       <span class="head-right">
         <button v-if="!loading && rows.length > FIRST_ROWS" type="button" class="card-link" :aria-expanded="expanded" @click="onToggle">
-          {{ expanded ? t('Top {n}', { n: FIRST_ROWS }) : t('All {n}', { n: rows.length }) }}
+          {{ expanded ? t('Top {n}', { n: FIRST_ROWS }) : t('Show top {n}', { n: rows.length }) }}
         </button>
         <span v-if="index" class="card-index inline">{{ index }}</span>
       </span>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import type { AlertRule } from '../../alert-text'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, ApiError, runCall, type GatewayToken, type Namespace, type NewGatewayToken, type RunAnswer, type User, TIERS } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -53,7 +54,8 @@ const token = ref<NewGatewayToken | null>(null)
 const resumed = inSetup ? props.namespaces[0]?.name ?? null : null
 const namespace = ref<string | null>(resumed)
 // The name the owner typed lives on the first key made for the app. Without one, the short name is shown.
-const resumedName = resumed ? props.tokens.find((k) => k.allowed_namespaces.includes(resumed))?.label ?? readable(resumed) : null
+const previousKey = resumed ? props.tokens.find((k) => k.allowed_namespaces.includes(resumed)) : null
+const resumedName = resumed ? previousKey?.label ?? readable(resumed) : null
 const calling = ref(false)
 const callError = ref<ApiError | null>(null)
 const answer = ref<RunAnswer | null>(null)
@@ -61,9 +63,7 @@ const cost = ref<number | null>(null)
 const lang = ref<SnippetLang>('openai')
 
 const origin = typeof location === 'undefined' ? '' : location.origin
-// The example asks for Fast and smart, the model choice the key screen tells the owner to type.
-const EXAMPLE_TIER = 'fast-smart'
-const code = computed(() => token.value && namespace.value ? snippets(lang.value, { origin, token: token.value.token, namespace: namespace.value, tier: EXAMPLE_TIER }) : '')
+const code = computed(() => token.value && namespace.value ? snippets(lang.value, { origin, namespace: namespace.value, tier: TEST_TIER }) : '')
 // OpenAI-style calls first: the key allows one app, so they need no gateway headers. The gateway's own format is last.
 const LANGS = computed<{ id: SnippetLang; label: string }[]>(() => [
   { id: 'openai', label: 'curl' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'curl', label: t('Gateway format') },
@@ -122,12 +122,30 @@ function onShortInput(e: Event) {
 /** The typed monthly limit in US dollars, null for none, or an error shown under the field. */
 function readLimit(): { value: number | null; error?: string } {
   const s = limit.value.trim().replace(/^\$/, '')
-  if (s === '') return { value: null }
-  if (!/^\d+(\.\d+)?$/.test(s) || Number(s) <= 0) return { value: null, error: t('Use an amount in US dollars above 0, such as 20. Leave it empty for no limit.') }
+  if (limit.value.trim() === '') return { value: null }
+  if (!Number.isFinite(Number(s)) || !/^\d+(\.\d+)?$/.test(s) || Number(s) <= 0) return { value: null, error: t('Use an amount in US dollars above 0, such as 20. Leave it empty for no limit.') }
   return { value: Number(s) }
 }
 
+// A refresh after a failed save must not bypass the spending step. Re-read persisted
+// caps before issuing a key, including after a lost response from the save request.
+async function checkLimit(ns: string) {
+  const { rules } = await api<{ rules: AlertRule[] }>('/alert-rules')
+  const limits = rules.filter(r => r.enabled && r.kind === 'cap' && r.metric === 'spend' &&
+    r.window === 'month' && r.scopeType === 'namespace' && r.scopeValue === ns)
+  limitSet.value = limits.length ? Math.min(...limits.map(r => r.threshold)) : null
+}
+
+onMounted(async () => {
+  if (!resumed) return
+  creating.value = true
+  try { await checkLimit(resumed) }
+  catch (e) { if (e instanceof ApiError) limitApiError.value = e }
+  finally { creating.value = false }
+})
+
 async function onCreate() {
+  if (creating.value || token.value) return
   createError.value = null
   shortError.value = null
   limitError.value = null
@@ -141,7 +159,7 @@ async function onCreate() {
     if (!APP_NAME.test(ns)) { shortError.value = t('Use lowercase letters, digits and dashes, with up to 5 parts joined by dots, such as billing.invoices.'); return }
     if (props.namespaces.some((n) => n.name === ns)) { shortError.value = t('An app with this short name exists. Choose another.'); return }
   }
-  const cap = inSetup && !resumed ? readLimit() : { value: null }
+  const cap = inSetup && limitSet.value === null ? readLimit() : { value: null }
   if (cap.error) { limitError.value = cap.error; return }
   creating.value = true
   try {
@@ -149,6 +167,23 @@ async function onCreate() {
     if (!namespace.value) {
       await api<Namespace>('/namespaces', { body: { name: ns } })
       namespace.value = ns
+    }
+    if (inSetup) {
+      if (resumed || limitApiError.value || limitSet.value !== null) {
+        const prior = limitSet.value
+        await checkLimit(ns)
+        limitApiError.value = null
+        // A previous save may have succeeded even though its response was lost.
+        // Pause if the stored amount differs from what the user just approved.
+        if (limitSet.value !== null ? limitSet.value !== (prior ?? cap.value) : prior !== null) {
+          limitError.value = t('Review your spending limit.')
+          return
+        }
+      }
+      if (limitSet.value === null && cap.value !== null) {
+        await makeLimit(name, ns, cap.value)
+        if (limitSet.value === null) return
+      }
     }
     // An automated-app key owned by the person: calls show under the app, not under the person, and
     // it never expires, because an app that silently stops a month later is worse than one to revoke.
@@ -162,7 +197,6 @@ async function onCreate() {
     creating.value = false
   }
   if (!token.value) return
-  if (cap.value !== null) await makeLimit(name, ns, cap.value)
   await onTest()
 }
 
@@ -194,7 +228,7 @@ async function onTest() {
       envelope_version: '1', namespace: namespace.value, tier: TEST_TIER, request_id: id,
       input: { messages: [{ role: 'user', content: 'Say hello in five words.' }] },
     })
-    cost.value = answer.value.usage.cost_usd
+    cost.value = answer.value.usage.cost_source === 'partial' ? null : answer.value.usage.cost_usd
     emit('done')
   } catch (e) {
     if (e instanceof ApiError) callError.value = e
@@ -206,9 +240,9 @@ async function onTest() {
 // A cost far below a cent reads like a typo as a number.
 const CENT = 0.01
 const costLine = computed(() => {
-  if (cost.value === null) return t('You can see this test on the dashboard.')
+  if (cost.value === null) return t('Test succeeded. The provider did not return enough data to confirm the cost.')
   if (cost.value === 0) return t('This test was free. You can see it on the dashboard.')
-  if (cost.value < CENT) return t('This test cost less than a cent. You can see the exact cost on the dashboard.')
+  if (cost.value < CENT) return t('Recorded cost was under one cent. Open Calls for details.')
   return t('This test cost {cost}. You can see it on the dashboard.', { cost: money(cost.value) })
 })
 const callsLink = computed(() => ({ path: '/logs', query: { namespace: namespace.value ?? '' } }))
@@ -229,38 +263,42 @@ onBeforeUnmount(() => { token.value = null })
 <template>
   <div class="step-form wide app-step">
     <template v-if="!token">
-      <p v-if="resumed" class="lead">{{ t('You started the app {app} earlier. Its access key was shown only once, so this makes a new one.', { app: resumedName ?? '' }) }}</p>
+      <p v-if="resumed && !previousKey" class="lead">{{ t('Finish connecting {app}. Review the limit before creating its access key.', { app: resumedName ?? '' }) }}</p>
+      <p v-else-if="resumed" class="lead">{{ t('You started the app {app} earlier. Its access key was shown only once, so this makes a new one.', { app: resumedName ?? '' }) }}</p>
       <p v-else-if="inSetup" class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. The gateway counts the calls and cost of each app apart.') }}</p>
       <form class="step-form" novalidate @submit.prevent="onCreate">
         <template v-if="!resumed">
           <GwField v-slot="{ id, describedBy, invalid }" :label="t('App name')" :hint="nameHint" :error="createError">
-            <input :id="id" v-model="appName" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" :aria-invalid="invalid" @focus="onNameFocus">
+            <input :id="id" :disabled="!!namespace || creating" v-model="appName" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" :aria-invalid="invalid" @focus="onNameFocus">
           </GwField>
           <details class="dev" :open="shortError !== null">
             <summary>{{ t('For engineers: change the short name') }}</summary>
             <GwField v-slot="{ id, describedBy, invalid }" :label="t('Short name')" :hint="t('Used in code to say which app is calling. Lowercase letters, digits and dashes.')" :error="shortError">
-              <input :id="id" :value="short" class="input mono-input" autocomplete="off" spellcheck="false" maxlength="200" :aria-describedby="describedBy" :aria-invalid="invalid" @input="onShortInput">
+              <input :id="id" :disabled="!!namespace || creating" :value="short" class="input mono-input" autocomplete="off" spellcheck="false" maxlength="200" :aria-describedby="describedBy" :aria-invalid="invalid" @input="onShortInput">
             </GwField>
           </details>
-          <GwField v-if="inSetup" v-slot="{ id, describedBy, invalid }" :label="t('Monthly spending limit for this app')" :hint="t('Calls from this app stop when it spends this much in a month. You see it on the Alerts and limits page.')" :error="limitError">
+        </template>
+        <p v-if="limitSet !== null" class="muted">{{ t('Spending limit set to {amount} a month. You see it on the Alerts and limits page.', { amount: money(limitSet) }) }}</p>
+        <GwField v-else-if="inSetup" v-slot="{ id, describedBy, invalid }" :label="t('Monthly spending limit for this app')" :hint="t('New calls stop at the recorded limit. Calls in progress can take you over. Resets on the first day of each month at 00:00 UTC. Leave blank for no app limit.')" :error="limitError">
             <span class="money-input">
               <span class="muted" aria-hidden="true">$</span>
-              <input :id="id" v-model="limit" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy" :aria-invalid="invalid">
+              <input :id="id" :disabled="creating" v-model="limit" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy" :aria-invalid="invalid">
             </span>
           </GwField>
-        </template>
+        <p v-if="limitSet !== null && limitError" class="form-error" role="alert">{{ limitError }}</p>
+      <p v-if="limitApiError" class="form-error" role="alert">{{ t('Limits unverified') }}. {{ limitApiError.message }} {{ limitApiError.fix }}</p>
         <div class="actions">
-          <GwButton variant="primary" type="submit" :busy="creating">{{ resumed ? t('Make a new access key') : t('Create app and send a test message') }}</GwButton>
+          <GwButton variant="primary" type="submit" :busy="creating">{{ limitApiError ? t('Retry spending limit') : previousKey ? t('Make a new access key') : t('Create app and send a test message') }}</GwButton>
           <p v-if="resumed && createError" class="form-error" role="alert">{{ createError.message }} <span>{{ createError.fix }}</span></p>
         </div>
       </form>
     </template>
 
     <template v-else>
-      <GwKeyReveal :token="token.token" :title="t('Access key for {app}', { app: token.label })" :expires-at="token.expires_at" :one-app="true" :allowed-tiers="token.allowed_tiers" />
+      <GwKeyReveal :token="token.token" :title="t('Access key for {app}', { app: token.label })" :expires-at="token.expires_at" :one-app="true" :model-choice="TEST_TIER" :allowed-tiers="token.allowed_tiers" />
       <p v-if="!inSetup" class="muted no-cap">{{ t('No spending limit on this app.') }} <RouterLink class="card-link" :to="newCapLink">{{ t('Set one') }}</RouterLink></p>
       <p v-if="limitSet !== null" class="muted">{{ t('Spending limit set to {amount} a month. You see it on the Alerts and limits page.', { amount: money(limitSet) }) }}</p>
-      <p v-if="limitApiError" class="form-error" role="alert">{{ t('The spending limit was not saved.') }} {{ limitApiError.message }} <span>{{ limitApiError.fix }}</span></p>
+
 
       <div class="test" aria-live="polite">
         <p v-if="calling" class="muted" role="status">{{ t('Sending a test message.') }}</p>
@@ -288,7 +326,7 @@ onBeforeUnmount(() => { token.value = null })
           <pre><code>{{ code }}</code></pre>
           <p v-if="lang === 'curl'" class="muted note">{{ t('The {tier} value is the model choice. It can be {list}. The Models page shows the model each one uses.', { tier: 'tier', list: TIER_LIST }) }}</p>
           <p v-else class="muted note">{{ t('For the model, use {list}. The Models page shows the model each one uses.', { list: TIER_LIST }) }}</p>
-          <p v-if="lang === 'ts' || lang === 'py'" class="muted note">{{ t('Set GW_TOKEN to the access key above. Any OpenAI-compatible client works.') }}</p>
+          <p class="muted note">{{ t('Set GW_TOKEN on your server. Use a client that supports Chat Completions and a custom base URL.') }}</p>
         </div>
       </details>
     </template>

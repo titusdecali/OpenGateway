@@ -11,6 +11,7 @@ The Overview page answers "what did we spend, and where did it go?" for one date
 - **Highlights.** Boxed cells name the largest changes, for example an error rate that went up, or one model that takes most of the spend. A cell appears only when there is something to say. With no limit on total spend, a line under Spend links to set one.
 - **Usage over time.** A line of spend or calls per day (or per hour on a short range). A dashed line shows the previous range.
 - **By app.** One line per app, or bars side by side per day. The chart names the eight apps with the most spend. The rest are added up as "N more apps".
+- **Spend by app and model.** Each row groups one exact app, provider and model for the selected filters. Expand it for recorded USD, the portion reported by the provider, the portion estimated from prices, and average cost per call. Cached input tokens are already included in input. **Incomplete** means at least one call has a partial or unknown cost. The total includes known amounts and the average is hidden. Estimates and missing charges can differ from the provider invoice. Choose **View these calls** to open the matching time window in Calls. Use **Next** for lower-spend combinations.
 - **Rank lists.** Apps, callers (people, and apps or features with their owner), and models, by spend.
 
 Filters are stored in the address, so a link to the page shows the same view.

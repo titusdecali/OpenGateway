@@ -1,4 +1,4 @@
-import type { Usage } from '../cost'
+import { validCount, type Usage } from '../cost'
 import { ERROR_DETAIL_MAX, readBody, timedFetch, UNUSABLE_ANSWER_STATUS } from './http'
 import { pipeSSE, type LineResult } from './sse'
 import { ProviderError, type ProviderAdapter, type ProviderRequest } from './types'
@@ -68,10 +68,12 @@ const finishReason = (stop: unknown): string | null => (typeof stop === 'string'
 function usageOf(u: Record<string, unknown>): Usage {
   // Cache-write tokens are billed above the input price. This adapter sends no cache_control, so that count is 0 today.
   const cached = num(u.cache_read_input_tokens)
-  return { inputTokens: num(u.input_tokens) + cached + num(u.cache_creation_input_tokens), outputTokens: num(u.output_tokens), cachedTokens: cached, reportedCostUsd: null }
+  return {
+    ...(!validCount(u.input_tokens) || !validCount(u.output_tokens) ? { incomplete: true as const } : {}),
+    inputTokens: num(u.input_tokens) + cached + num(u.cache_creation_input_tokens), outputTokens: num(u.output_tokens), cachedTokens: cached, reportedCostUsd: null }
 }
 
-const openAIUsage = (u: Usage) => ({
+const openAIUsage = (u: Usage) => u.incomplete ? null : ({
   prompt_tokens: u.inputTokens, completion_tokens: u.outputTokens, total_tokens: u.inputTokens + u.outputTokens,
   prompt_tokens_details: { cached_tokens: u.cachedTokens },
 })
@@ -83,10 +85,15 @@ function streamReader(): { onLine: (line: string) => LineResult; onEnd: () => Li
   let id = ''
   let model = ''
   let start: Record<string, unknown> = {}
-  let outputTokens = 0
+  let finalOutput: unknown
   let stop: unknown = null
   let stopped = false
-  const usage = (): Usage => ({ ...usageOf(start), outputTokens })
+  // message_start may contain a provisional output count. Only message_delta confirms it.
+  const usage = (): Usage => {
+    const u = usageOf({ ...start, output_tokens: finalOutput ?? start.output_tokens })
+    if (!validCount(finalOutput)) u.incomplete = true
+    return u
+  }
   const chunk = (delta: Record<string, unknown>, finish: string | null) =>
     `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
   return {
@@ -104,7 +111,6 @@ function streamReader(): { onLine: (line: string) => LineResult; onEnd: () => Li
           id = typeof message.id === 'string' ? message.id : ''
           model = typeof message.model === 'string' ? message.model : ''
           start = record(message.usage)
-          outputTokens = num(start.output_tokens)
           return { out: chunk({ role: 'assistant', content: '' }, null) }
         }
         case 'content_block_delta': {
@@ -114,7 +120,7 @@ function streamReader(): { onLine: (line: string) => LineResult; onEnd: () => Li
         case 'message_delta': {
           // The counts in message_delta are totals so far, not additions.
           const u = record(event.usage)
-          if (u.output_tokens !== undefined) outputTokens = num(u.output_tokens)
+          if (u.output_tokens !== undefined) finalOutput = u.output_tokens
           stop = record(event.delta).stop_reason ?? stop
           return { out: '' }
         }

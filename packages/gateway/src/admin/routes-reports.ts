@@ -1,7 +1,7 @@
 import type { Deps } from '../pipeline'
 import { fail } from '../errors'
 import type { AdminApp } from './app'
-import { DEFAULT_LIMIT, filterValues, getLog, hasMoreThan, listLogs, MAX_LIMIT, overview, parseFilter, type LogListRow } from './reports'
+import { DEFAULT_LIMIT, filterValues, getLog, hasMoreThan, listLogs, MAX_LIMIT, overview, spendBreakdown, parseFilter, type LogListRow } from './reports'
 import { z } from 'zod'
 import { getSetting, setSetting } from '../settings'
 import { answerQuestion, askQuestion, MAX_CHAT_MESSAGES, MAX_MESSAGE_CHARS, writeReport } from './insights'
@@ -84,6 +84,12 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
       return c.json(await askQuestion(deps, c.get('user'), body.messages, body.language))
     })
 
+    app.get('/spend', viewer, async (c) => {
+      const query = c.req.query()
+      if (!/^\d{1,9}$/.test(query.offset ?? '0')) throw fail('invalid_input', 'Invalid offset.', 'Use a nonnegative whole number.')
+      return c.json(await spendBreakdown(deps.db, filterOf(query), Number(query.offset ?? 0)))
+    })
+
     app.get('/logs', viewer, async (c) => {
       const query = c.req.query()
       const f = filterOf(query)
@@ -111,7 +117,8 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
           }
           if (done || sent >= csvRowCap) { controller.close(); return }
           const page = await listLogs(deps.db, f, Math.min(CSV_CHUNK_ROWS, csvRowCap - sent), cursor || undefined)
-          const lines = page.rows.map((r) => `${CSV_COLUMNS.map((col) => csvCell(r[col])).join(',')}\r\n`)
+          const lines = page.rows.map((r) => `${CSV_COLUMNS.map((col) =>
+            col === 'cost_usd' && r.cost_source === null && r.status !== 'rejected' ? '' : csvCell(r[col])).join(',')}\r\n`)
           sent += page.rows.length
           if (lines.length > 0) controller.enqueue(encoder.encode(lines.join('')))
           if (page.nextCursor === null) done = true

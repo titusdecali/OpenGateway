@@ -44,7 +44,7 @@ const LOCKED_TEXT: Record<StepId, string> = {
 const finding = computed(() => {
   const p = progress.value
   if (!p) return t('Four steps, from your account to a first working app.')
-  if (p.current === null) return t('Every call your apps make is counted on the dashboard.')
+  if (p.current === null) return t('The dashboard tracks calls sent through this gateway.')
   const next = p.steps.find((s) => s.id === p.current)!
   return t('{done} of 4 steps done. Next: {next}.', { done: p.done, next: next.title })
 })
@@ -208,18 +208,10 @@ onMounted(load)
       </section>
 
       <aside v-if="showFacts" class="facts">
-        <template v-if="state?.setupNeedsCode">
           <h2>{{ t('Where is the setup code?') }}</h2>
           <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
           <p>{{ t('On Cloudflare: Workers & Pages, then your Worker, then Logs.') }} {{ t('On Docker:') }} <span class="mono nowrap">docker compose logs gateway</span>.</p>
-          <p class="muted">{{ t('Only a person who can read the server log can set up the gateway. Restarting the gateway prints a new code, and the old one stops working.') }}</p>
-        </template>
-        <template v-else>
-          <h2>{{ t('Who can set this up?') }}</h2>
-          <p>{{ t('For one hour after the gateway first starts, the first person here becomes its owner. That is you, if you just deployed it.') }}</p>
-          <p class="muted">{{ t('After that hour, the setup code from the server log is needed.') }}</p>
-          <p class="muted">{{ t('On Cloudflare: Workers & Pages, then your Worker, then Logs.') }} {{ t('On Docker:') }} <span class="mono nowrap">docker compose logs gateway</span>.</p>
-        </template>
+          <p class="muted">{{ t('Use the latest code. It works once for 24 hours. Keep it private.') }}</p>
       </aside>
     </div>
   </GwShell>

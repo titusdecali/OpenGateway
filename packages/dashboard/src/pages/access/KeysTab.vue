@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, ref } from 'vue'
-import { api, type Page, type ProviderKey, type SyncReport } from '../../api'
+import { allPages, api, type ProviderKey, type SyncReport } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
@@ -17,7 +17,7 @@ import KeyPanel from './KeyPanel.vue'
 // provider, and the last 4 characters. The key itself is never shown again after it is saved.
 // This tab sits on the Models page. It reads the last model list update (as the Model list tab does),
 // so a key the provider refused shows "Key rejected" here too, never "Active".
-const keys = useLoad(() => api<Page<ProviderKey>>('/keys', { query: { limit: 200 } }))
+const keys = useLoad(() => allPages<ProviderKey>('/keys'))
 const providers = useLoad(() => api<{ providers: string[] }>('/providers'))
 const sync = useLoad(() => api<{ lastSync: SyncReport | null }>('/sync'))
 

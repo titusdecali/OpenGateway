@@ -10,7 +10,7 @@ export interface Loader<T> {
   reload: () => Promise<void>
 }
 
-export function useLoad<T>(fetcher: () => Promise<T>, opts: { immediate?: boolean } = {}): Loader<T> {
+export function useLoad<T>(fetcher: () => Promise<T>, opts: { immediate?: boolean; showRefreshError?: boolean } = {}): Loader<T> {
   const data = ref<T | null>(null) as Ref<T | null>
   const loading = ref(true)
   const error = ref<ApiError | null>(null)
@@ -33,7 +33,8 @@ export function useLoad<T>(fetcher: () => Promise<T>, opts: { immediate?: boolea
     try {
       data.value = await fetcher()
       error.value = null
-    } catch {
+    } catch (e) {
+      if (opts.showRefreshError && e instanceof ApiError) error.value = e
       // The data on screen stays. The next refresh or a reload tries again.
     }
   }

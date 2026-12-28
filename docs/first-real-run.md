@@ -1,14 +1,19 @@
-# First real run checklist
+# Before you rely on OpenGateway in production
 
-For the owner of the installation, before relying on the gateway in production. Everything else in this release was tested with fake providers and recorded answer shapes; these checks need a real key or account, so track them here as done or not done.
+Use this checklist for the host, providers and features you actually enable. The results below describe earlier project checks. Record your own date, model, result and any discrepancy. Keep credentials and raw logs private.
 
-Use a test namespace (for example `dev.test`) with a low `dailyCapUsd`. Type keys into the dashboard or your host's secret store yourself, never into a chat, a shared file, or a command that lands in shell history. Keep a short record of the date and result for each row. A fix you make to pass a check (such as a field name) is a code change: branch, test, rebuild.
+## Verify one feature first
 
-## Checks
+1. Use a test app such as `dev.test`. Set a small limit in **Alerts and limits** and check any provider-side limits. A request may cost money. In-flight calls and missing usage can take spending above the gateway limit.
+2. [Connect the app](integrating.md). Send one harmless request from that app. Test streaming too if you use it. Save the time and request ID. Check **Calls** for the right app, caller, provider, actual model and token counts.
+3. Compare **Overview → Spend by app and model** with provider activity for the same requests. A free model can legitimately report zero. To verify paid accounting, use an approved paid request and compare the recorded amount, price and any cache discounts. Investigate incomplete costs before trusting limits.
+4. Check private access to logs, sign-in, backups and recovery. Verify that a restart preserves settings and history. Test failure scenarios in an isolated environment. Keep a rollback path before moving live traffic.
+
+## Provider and feature checks
 
 | Check | Status | Pass looks like, or what to watch for |
 |---|---|---|
-| One call and one streamed call per provider (OpenRouter, OpenAI, Anthropic, Google, ZenMux) | **OpenRouter done** (2026-12-11, free models only, via `OPENROUTER_API_KEY=... node scripts/real-run.mjs`). Others not run. | Pin the provider's model (see the example in [envelope.md](envelope.md)). `usage.input_tokens`, `usage.output_tokens`, and `usage.cost_usd` are above 0, and the Calls page shows the right provider, model, and cost. A `provider_error` hides the provider's own text; read it from the log row's attempts (viewer role and up). |
+| Each enabled provider | OpenRouter free models only (2026-12-11). Paid pricing and other providers unverified. | Repeat the checks above per provider. [Native request examples](envelope.md) show how to pin a model. |
 | OpenRouter bring-your-own-key cost (adds OpenRouter's fee and the upstream provider's own charge) | Not run | `usage.cost_usd` should equal OpenRouter's Activity page plus the provider's own usage page, added together. If the gateway shows only OpenRouter's fee, fix the field name in `openRouterCost` (`packages/gateway/src/cost.ts`). |
 | Google's output-limit field (the adapter sends `max_tokens`, not documented by Google) | Not run | A small `max_output_tokens` should give `finish_reason: "length"`. A 400 naming the field, or a long answer, means it is wrong: change `maxTokensField` for `google` in `packages/gateway/src/providers/index.ts`. |
 | Anthropic's header and version (`x-api-key`, `anthropic-version`, never `temperature`) | Not run | A plain and a streamed call both succeed, and the streamed one ends `ok`, not `failed`. 401 means the header; see the comment in `packages/gateway/src/providers/anthropic.ts`. A model needs a price set by hand if OpenRouter's list has no match. |
@@ -22,15 +27,9 @@ Use a test namespace (for example `dev.test`) with a low `dailyCapUsd`. Type key
 
 | Host | Status |
 |---|---|
-| Docker Compose | Run, on a build machine with the fake provider. |
-| Cloudflare Workers + D1 | Run locally with `wrangler dev --local` (healthz, setup, a provider key, `/v1/models`, the scheduled jobs). The Deploy to Cloudflare button's own GitHub step failed on Cloudflare's side, so the button itself is not proven end to end. A real provider key and real email were not tried. |
+| Docker Compose | Clean installation with Postgres 16 and simulated responses passed setup, limit retry, attribution and restart checks. No paid usage verified. |
+| Cloudflare Workers + D1 | Earlier manual deployment and local checks recorded. The deployment button failed at the GitHub step. Verify your own setup, scheduled jobs, provider and email. |
 | Vercel | The build and the built function were run locally against a local Postgres (`/healthz`, `/admin`, `/internal/jobs`). Not deployed to Vercel itself. |
 | Railway, AWS, Google Cloud, Azure, Fly.io, a plain VM | Not run. Follow the page in [hosts/](hosts/); every command on it should run as written. |
 
-For any host: `curl .../healthz` is `{"ok":true}`; stopping the database turns that into `{"ok":false}` (503); the setup code appears in the host's log; and a streaming call finishes before a deploy that replaces the old instance cuts it off (within 25 seconds).
-
-## Smaller checks
-
-- A real streamed answer from each provider passes through unchanged: watch for non-`data:` lines or non-JSON `data:` lines, and decide whether to drop any.
-- A wrong provider key gives a clear `provider_error`, not a hang.
-- Caps with real spend: compare the gateway's recorded spend against the provider's invoice. They can differ for streams that failed or were left open; see [budgets-and-alerts.md](budgets-and-alerts.md).
+Check `/healthz` for HTTP 200 and `{"ok":true}`. In staging, verify that database loss returns 503 and that a rolling restart lets active streams finish within the shutdown window. Test an invalid provider credential in isolation and check for a clear error. See [how limits count missing charges](budgets-and-alerts.md).

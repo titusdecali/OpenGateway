@@ -189,7 +189,7 @@ test('jev: sends the URL, headers, and body; noul values map to pYes', async () 
 test('jev: no usage in the answer gives zeros', async () => {
   const { fetchFn } = fakeFetch(() => new Response(JSON.stringify({ answers: { r1: { type: 'noul', noul: 0.5 }, r2: { type: 'noul', noul: 0.5 } } }), { status: 200 }))
   const a = await jevJudge('typesafe/jev-1.13', KEY, fetchFn).ask(QUESTIONS, 'x', TIMEOUT_MS)
-  expect(a.usage).toEqual({ inputTokens: 0, outputTokens: 0, cachedTokens: 0, reportedCostUsd: null })
+  expect(a.usage).toEqual({ incomplete: true, inputTokens: 0, outputTokens: 0, cachedTokens: 0, reportedCostUsd: null })
 })
 
 test('jev: HTTP 402 gives HTTP 402 with no key, URL, or provider text in the message', async () => {

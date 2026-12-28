@@ -42,13 +42,22 @@ jobs:
         run: pnpm -r test
       # The same gateway tests on Postgres 16. Each test makes its own schema and drops it.
       - name: Gateway tests on Postgres
-        run: pnpm --filter @ai-gateway/gateway test
+        # Migration locks are shared by the per-test schemas. Bound parallelism to avoid lock timeouts.
+        run: pnpm --filter @ai-gateway/gateway exec vitest run --maxWorkers=2
         env:
           TEST_DATABASE_URL: postgres://postgres:gwtest@localhost:5432/postgres
       - name: Type checks
         run: pnpm typecheck
       - name: Builds
         run: pnpm build
+      - name: Import the packaged SDK on Node
+        run: |
+          target=$(mktemp -d)
+          pnpm --filter @ai-gateway/sdk pack --pack-destination "$target"
+          cd "$target"
+          mkdir -p node_modules/@ai-gateway/sdk
+          tar -xzf ./*.tgz -C node_modules/@ai-gateway/sdk --strip-components=1
+          node --input-type=module -e "import { createGateway } from '@ai-gateway/sdk'; if (typeof createGateway !== 'function') process.exit(1)"
 
   python:
     runs-on: ubuntu-latest

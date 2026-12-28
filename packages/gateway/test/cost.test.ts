@@ -8,7 +8,7 @@ test('reads OpenAI-format usage with cached tokens and reported cost', () => {
     .toEqual({ inputTokens: 120, outputTokens: 30, cachedTokens: 20, reportedCostUsd: 0.00021 })
 })
 test('missing usage reads as zeros', () => {
-  expect(readUsage(undefined)).toEqual({ inputTokens: 0, outputTokens: 0, cachedTokens: 0, reportedCostUsd: null })
+  expect(readUsage(undefined)).toEqual({ incomplete: true, inputTokens: 0, outputTokens: 0, cachedTokens: 0, reportedCostUsd: null })
 })
 test('provider cost wins when present, including zero', () => {
   expect(costOf({ inputTokens: 1000, outputTokens: 1000, cachedTokens: 0, reportedCostUsd: 0.5 }, price)).toEqual({ costUsd: 0.5, costSource: 'provider_reported' })
@@ -34,9 +34,9 @@ test('a token count that is fractional, huge, negative or not a number reads as 
 test('a reported cost that is negative, infinite or NaN is ignored', () => {
   for (const bad of [-0.1, Infinity, Number.NaN]) expect(readUsage({ cost: bad }, openRouterCost).reportedCostUsd).toBeNull()
 })
-test('a bad catalog price gives cost 0, computed', () => {
+test('a bad catalog price never counts as a confirmed free call', () => {
   const c = costOf({ inputTokens: 100, outputTokens: 100, cachedTokens: 0, reportedCostUsd: null }, { ...price, input_price: Number.NaN })
-  expect(c).toEqual({ costUsd: 0, costSource: 'computed' })
+  expect(c).toEqual({ costUsd: 0, costSource: null })
 })
 
 test('readUsage reports no cost unless a cost reader is given', () => {
@@ -57,4 +57,11 @@ test.each([
   const got = openRouterCost(usage as Record<string, unknown>)
   if (expected === null) expect(got).toBeNull()
   else expect(got).toBeCloseTo(expected, 10)
+})
+
+test('a partial response keeps known spend and distinguishes unknown, zero and provider charges', () => {
+  expect(costOf(readUsage({ prompt_tokens: 1000000 }), price)).toEqual({ costUsd: 1, costSource: 'partial' })
+  expect(costOf(readUsage({ completion_tokens: -1 }), price)).toEqual({ costUsd: 0, costSource: null })
+  expect(costOf(readUsage({ prompt_tokens: 0, completion_tokens: 0 }), price)).toEqual({ costUsd: 0, costSource: 'computed' })
+  expect(costOf(readUsage({ cost: 0 }, openRouterCost), price)).toEqual({ costUsd: 0, costSource: 'provider_reported' })
 })

@@ -1,21 +1,17 @@
-// Code that calls this gateway, shown under a new app's access key (setup and Add app).
-// 'openai', 'ts' and 'py' are OpenAI-style calls to /v1/chat/completions. They send no X-GW headers:
-// a key that allows exactly one app needs none, and the model field takes a model choice name.
-// 'curl' is the gateway's own /v1/run envelope ("Gateway format"), with the app and model choice in
-// the body. It keeps the id 'curl' because the new access key panel (token-form.ts) shows it for keys
-// that allow more than one app.
-
+// Shared keys must identify the app in the header or the native request body.
 export type SnippetLang = 'openai' | 'ts' | 'py' | 'curl'
 
-export interface SnippetInput { origin: string; token: string; namespace: string; tier: string }
+export interface SnippetInput { origin: string; needsNamespace?: boolean; namespace: string; tier: string }
 
 const PROMPT = 'Say hello in five words.'
 
 export function snippets(lang: SnippetLang, s: SnippetInput): string {
   if (lang === 'openai') {
     return [
+      `printf 'Authorization: Bearer %s\\n' "$GW_TOKEN" | \\`,
       `curl ${s.origin}/v1/chat/completions \\`,
-      `  -H "Authorization: Bearer ${s.token}" \\`,
+      `  -H @- \\`,
+      ...(s.needsNamespace ? [`  -H "X-GW-Namespace: ${s.namespace}" \\`] : []),
       `  -H "Content-Type: application/json" \\`,
       `  -d '{`,
       `    "model": "${s.tier}",`,
@@ -25,8 +21,9 @@ export function snippets(lang: SnippetLang, s: SnippetInput): string {
   }
   if (lang === 'curl') {
     return [
+      `printf 'Authorization: Bearer %s\\n' "$GW_TOKEN" | \\`,
       `curl ${s.origin}/v1/run \\`,
-      `  -H "Authorization: Bearer ${s.token}" \\`,
+      `  -H @- \\`,
       `  -H "Content-Type: application/json" \\`,
       `  -d '{`,
       `    "envelope_version": "1",`,
@@ -43,6 +40,8 @@ export function snippets(lang: SnippetLang, s: SnippetInput): string {
       ``,
       `const gateway = new OpenAI({`,
       `  apiKey: process.env.GW_TOKEN,`,
+      `  maxRetries: 0,`,
+      ...(s.needsNamespace ? [`  defaultHeaders: { 'X-GW-Namespace': '${s.namespace}' },`] : []),
       `  baseURL: '${s.origin}/v1',`,
       `})`,
       ``,
@@ -59,6 +58,8 @@ export function snippets(lang: SnippetLang, s: SnippetInput): string {
     ``,
     `gateway = OpenAI(`,
     `    api_key=os.environ["GW_TOKEN"],`,
+    `    max_retries=0,`,
+    ...(s.needsNamespace ? [`    default_headers={"X-GW-Namespace": "${s.namespace}"},`] : []),
     `    base_url="${s.origin}/v1",`,
     `)`,
     `answer = gateway.chat.completions.create(`,

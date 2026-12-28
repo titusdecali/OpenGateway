@@ -148,7 +148,7 @@ test('overview: totals, hour buckets, other group, top lists', async () => {
   await add({ namespace: 'ns0', time: t0 - HOUR + 5, cost_usd: 0.5, status: 'failed', attempt_count: 2, actor_id: 'u2' })
   await add({ namespace: 'ns0', time: t0 + 2000, cost_usd: 0, status: 'rejected', provider: null, model: null, actor_id: null })
   const body = await (await c.get(`/overview?from=${t0 - 2 * HOUR}&to=${t0 + HOUR}`)).json() as any
-  expect(body.totals).toEqual({ spend: 55.5, calls: 11, errors: 2, fallbacks: 1, rejected: 1, spendWithoutRuleChecks: 55.5 })
+  expect(body.totals).toEqual({ reported: 0, estimated: 55.5, unknown: 0, spend: 55.5, calls: 11, errors: 2, fallbacks: 1, rejected: 1, spendWithoutRuleChecks: 55.5 })
   const hour = (n: number) => t0 + n * HOUR
   const s = (bucket: number, namespace: string) => body.series.find((x: any) => x.bucket === bucket && x.namespace === namespace)
   expect(s(hour(0), 'ns0')).toEqual({ bucket: hour(0), namespace: 'ns0', spend: 10, calls: 1 })
@@ -187,7 +187,7 @@ test('overview: day buckets for spans over 2 days', async () => {
 test('overview: empty database gives zeros', async () => {
   const { c } = await setup()
   const body = await (await c.get('/overview')).json() as any
-  expect(body.totals).toEqual({ spend: 0, calls: 0, errors: 0, fallbacks: 0, rejected: 0, spendWithoutRuleChecks: 0 })
+  expect(body.totals).toEqual({ reported: 0, estimated: 0, unknown: 0, spend: 0, calls: 0, errors: 0, fallbacks: 0, rejected: 0, spendWithoutRuleChecks: 0 })
   expect(body.series).toEqual([])
   expect(body.agentsByOwner).toEqual([])
   expect(body.ruleChecks).toEqual({ spend: 0, calls: 0 })
@@ -298,6 +298,7 @@ test('rule-check rows are kept apart', async () => {
   await add({ namespace: 'gateway.rules', cost_usd: 0.25 })
   const body = await (await c.get('/overview')).json() as any
   expect(body.totals).toMatchObject({ spend: 2.5, calls: 3, spendWithoutRuleChecks: 2 })
+  expect(body.series.reduce((sum: number, r: { spend: number }) => sum + r.spend, 0)).toBe(2.5)
   expect(body.ruleChecks).toEqual({ spend: 0.5, calls: 2 })
   expect(body.topNamespaces.map((x: any) => x.namespace)).toEqual(['billing.invoice'])
   expect(body.topActors.find((x: any) => x.actor === 'u9')).toEqual({ actor: 'u9', spend: 0.25, calls: 1 })
@@ -321,6 +322,18 @@ test('filters lists distinct values from the last 90 days', async () => {
   expect(await (await c.get('/filters')).json()).toEqual({
     namespaces: ['a', 'b'], actors: ['x', 'y'], owners: ['o'], providers: ['p1', 'p2'], models: ['m1', 'm2'],
   })
+})
+
+test('CSV and spend distinguish unknown, partial and confirmed zero costs', async () => {
+  const { c, add } = await setup()
+  await add({ cost_usd: 0, cost_source: null })
+  await add({ cost_usd: 0.000036, cost_source: 'partial' })
+  await add({ cost_usd: 0, cost_source: 'provider_reported' })
+  const csv = await (await c.get('/logs.csv')).text()
+  const costs = csv.trim().split('\r\n').slice(1).map(line => line.split(',').slice(21, 23))
+  expect(costs).toEqual(expect.arrayContaining([['', ''], ['0.000036', 'partial'], ['0', 'provider_reported']]))
+  const page = await (await c.get('/spend')).json() as any
+  expect(page.rows[0]).toMatchObject({ calls: 3, estimated: 0.000036, spend: 0.000036, unknown: 2 })
 })
 
 test('CSV: header, quoting, formula guard', async () => {
@@ -447,4 +460,28 @@ test('overview series: calls with no namespace get their own line, apart from "o
   expect(only.series).toEqual([])
   await deps.db.deleteFrom('call_logs').where('namespace', '=', 'billing').execute()
   expect((await overview(deps.db, f)).series).toEqual([{ bucket: t0, namespace: '', spend: 3, calls: 1 }])
+})
+
+test('spending groups the actual provider and model within each app, including the long tail', async () => {
+  const { add, c } = await setup()
+  await add({ cost_usd: 2, cached_tokens: 4 })
+  await add({ cost_usd: 3, cost_source: 'provider_reported' })
+  await add({ cost_usd: 0, cost_source: null, status: 'failed' })
+  await add({ namespace: 'billing.invoice.other' })
+  await add({ namespace: 'gateway.rules', cost_usd: 0.25 })
+  for (let i = 0; i < 11; i++) await add({ model: 'm' + i })
+  const q = '?namespace_exact=billing.invoice'
+  const page = await (await c.get('/spend' + q)).json() as any
+  expect(page.rows[0]).toMatchObject({ namespace: 'billing.invoice', provider: 'openrouter', model: 'openrouter/a',
+    spend: 5, calls: 3, input: 30, output: 15, cached: 4, reported: 3, estimated: 2, unknown: 1 })
+  expect(page.more).toBe(true)
+  const next = await (await c.get('/spend' + q + '&offset=6')).json() as any
+  expect(next.more).toBe(false)
+  const rows = [...page.rows, ...next.rows]
+  expect(new Set(rows.map(r => r.model)).size).toBe(12)
+  const o = await (await c.get('/overview' + q)).json() as any
+  expect(o.totals).toMatchObject({ reported: 3, estimated: 13, unknown: 1 })
+  expect(o.ruleChecks.calls).toBe(0)
+  expect(rows.reduce((a, r) => a + r.spend, 0)).toBe(o.totals.spend)
+  expect((await c.get('/spend?offset=-1')).status).toBe(400)
 })

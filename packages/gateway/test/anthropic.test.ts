@@ -179,3 +179,12 @@ test('a stream cut off before message_stop is reported as failed', async () => {
   expect(done.detail).toBe('the stream ended before message_stop')
   expect(done.usage).toMatchObject({ inputTokens: 35, outputTokens: 15 })
 })
+
+test('missing final usage preserves known input without treating the initial output as final', async () => {
+  const text = fx('anthropic-stream.txt').replace(/event: message_delta[\s\S]*?event: message_stop/, 'event: message_stop')
+  const { fetchFn } = fake(() => streamOf(text))
+  const r = await adapter.call({ ...base, stream: true }, 'k', fetchFn)
+  if (r.kind !== 'stream') throw new Error('expected stream')
+  await new Response(r.body).text()
+  expect((await r.done).usage).toMatchObject({ inputTokens: 35, incomplete: true })
+})

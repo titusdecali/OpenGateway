@@ -170,6 +170,11 @@ function tokensText(r: LogListRow): string {
   return r.input_tokens || r.output_tokens ? `${count(r.input_tokens)} / ${count(r.output_tokens)}` : '0'
 }
 
+function callCost(r: LogListRow) {
+  if (r.cost_source === 'partial') return t('{cost} (partial)', { cost: money(r.cost_usd) })
+  return !r.cost_source && r.status !== 'rejected' ? t('Unknown cost') : money(r.cost_usd)
+}
+
 const columns = computed<GwColumn<LogListRow>[]>(() => [
   { key: 'time', label: 'Time', phone: 'main', format: (r) => logTime(r.time, now.value) },
   { key: 'namespace', label: 'App', format: (r) => r.namespace ?? DASH },
@@ -177,14 +182,14 @@ const columns = computed<GwColumn<LogListRow>[]>(() => [
   { key: 'model', label: 'Model', format: (r) => r.model ?? DASH },
   { key: 'status', label: 'Status', phone: 'main', format: (r) => statusMark(r).text },
   { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText, hint: 'Tokens are units of text a model reads and writes. They are not the access keys on the Access page.' },
-  { key: 'cost_usd', label: 'Cost', numeric: true, format: (r) => money(r.cost_usd) },
+  { key: 'cost_usd', label: 'Cost', numeric: true, format: callCost },
   { key: 'latency_ms', label: 'Response time', numeric: true, format: (r) => duration(r.latency_ms) },
 ])
 
 /** A phone row's second line: where, who and which model, then what it cost and how long it took. */
 function phoneLine(r: LogListRow): string[] {
   const model = r.model ? r.model.slice(r.model.indexOf('/') + 1) : t('no model')
-  return [r.namespace ?? DASH, actorText(r), model, money(r.cost_usd), duration(r.latency_ms)]
+  return [r.namespace ?? DASH, actorText(r), model, callCost(r), duration(r.latency_ms)]
 }
 
 const countText = computed(() => {

@@ -16,6 +16,7 @@ const props = withDefaults(defineProps<{
   /** The key allows exactly one app, with no "*". The gateway then needs no app header (an OpenAI client works as is). */
   oneApp: boolean
   /** The model choices the key allows (its allowed_tiers). null or left out: all of them. */
+  modelChoice?: string
   allowedTiers?: string[] | null
 }>(), { allowedTiers: null })
 
@@ -24,8 +25,9 @@ const address = computed(() => `${typeof location === 'undefined' ? '' : locatio
 // refuses a model ID when the key is limited to model choices, and ignores the field when the key
 // allows exactly one choice (it always uses that one).
 const modelLine = computed(() => {
+  if (props.modelChoice) return ''
   const tiers = props.allowedTiers
-  if (!tiers || tiers.length === 0 || TIERS.every((x) => tiers.includes(x))) return t('For the model, type fast-smart, or a model ID from the Model list.')
+  if (!tiers || tiers.length === 0 || TIERS.every((x) => tiers.includes(x))) return t('For the model, type cheapest.')
   if (tiers.length === 1) return t('For the model, type anything. This key always uses {choice}.', { choice: tierName(tiers[0]!) })
   return t('For the model, type one of: {ids}.', { ids: tiers.join(', ') })
 })
@@ -49,6 +51,10 @@ const stops = computed(() => (props.expiresAt === null
         <code class="kr-value">{{ address }}</code>
       </div>
       <GwCopy :text="address" :label="t('Copy address')" />
+    </div>
+    <div v-if="modelChoice" class="kr-address">
+      <div><p class="kicker">{{ t('Model') }}</p><code class="kr-value">{{ modelChoice }}</code></div>
+      <GwCopy :text="modelChoice" :label="t('Copy model')" />
     </div>
     <p v-if="oneApp" class="muted">{{ t('Paste the key and this address into any app that asks for an OpenAI key and address.') }} {{ modelLine }}</p>
     <p v-else class="muted">{{ t('This access key allows more than one app, so each call names its app. The example code shows how.') }}</p>

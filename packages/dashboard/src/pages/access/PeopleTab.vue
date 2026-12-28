@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
-import { api, ApiError, TIERS, type Page, type Role, type User } from '../../api'
+import { allPages, api, ApiError, TIERS, type Role, type User } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwField from '../../components/GwField.vue'
 import GwPanel from '../../components/GwPanel.vue'
@@ -20,7 +20,7 @@ import { useLoad } from '../../use-load'
 const props = defineProps<{ userId: string }>()
 
 type Person = User & { created_at: number; disabled: boolean; lastSignInAt: number | null }
-const list = useLoad(() => api<Page<Person>>('/users', { query: { limit: 200 } }))
+const list = useLoad(() => allPages<Person>('/users'))
 const rows = computed(() => list.data.value?.items ?? [])
 const activeCount = computed(() => rows.value.filter((p) => !p.disabled).length)
 const ROLE_RANK: Record<Role, number> = { viewer: 1, engineer: 2, admin: 3 }

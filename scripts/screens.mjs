@@ -96,6 +96,7 @@ if (ONLY === 'all' || ONLY === 'setup') {
   await page.getByRole('button', { name: 'Suggest a strong password' }).click()
   await shoot(page, 'setup-1-claim-suggested')
   await page.getByLabel('Password').fill(OWNER.password)
+  await page.getByLabel('Setup code').fill(gw.out.text.match(/Setup code: ([A-Z0-9-]+)/)[1])
   await page.getByRole('button', { name: 'Create account' }).click()
   await page.waitForTimeout(1000)
   await shoot(page, 'setup-2-key')
@@ -112,9 +113,34 @@ if (ONLY === 'all' || ONLY === 'setup') {
   await page.locator('label.choice', { hasText: 'Allow all models' }).click()
   await page.waitForTimeout(1500)
   await shoot(page, 'setup-4-app')
-  // One button makes the app and its key and sends the test message.
+  // A failed limit save must stop before issuing a key or running the test.
+  await page.route('**/admin/api/alert-rules', route => route.fulfill({
+    status: 503, json: { error: { code: 'internal_error', message: 'Unable to save', fix: 'Retry' } },
+  }), { times: 1 })
   await page.getByRole('button', { name: /Create app/ }).click()
-  await page.waitForTimeout(3500)
+  await page.getByText('Retry spending limit').waitFor()
+  const tokens = await page.request.get(BASE + '/admin/api/tokens')
+  if ((await tokens.json()).items.length) throw new Error('Key issued before limit saved')
+  // Simulate a committed save whose response is lost. A new amount must be reviewed.
+  await page.route('**/admin/api/alert-rules', async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const response = await route.fetch()
+    if (!response.ok()) throw new Error('Expected the spending limit to persist')
+    await route.fulfill({ status: 503, json: { error: { code: 'internal_error', message: 'Lost response', fix: 'Retry' } } })
+  })
+  await page.getByText('Retry spending limit').click()
+  await page.getByText(/Lost response/).waitFor()
+  await page.unroute('**/admin/api/alert-rules')
+  await page.getByLabel('Monthly spending limit for this app').fill('5')
+  await page.getByText('Retry spending limit').click()
+  await page.getByText('Review your spending limit.', { exact: true }).waitFor()
+  const beforeReview = await page.request.get(BASE + '/admin/api/tokens')
+  if ((await beforeReview.json()).items.length) throw new Error('Key issued with unexpected limit')
+  await page.getByRole('button', { name: /Create app/ }).click()
+  await page.getByTestId('new-token').waitFor()
+  await page.waitForLoadState('networkidle')
+  // Keep even the temporary demo key out of documentation.
+  await page.getByTestId('new-token').evaluate(el => { el.textContent = 'gw_••••••••••••••••••••••••' })
   await shoot(page, 'setup-4-app-key')
   await shoot(page, 'setup-5-done')
   await page.getByText('Example code for your developer').click()
@@ -158,6 +184,18 @@ if (ONLY === 'all' || ONLY === 'pages') {
   for (const [name, path] of pages) {
     await page.goto(`${BASE}${path}`)
     await shoot(page, `page-${name}`)
+    if (name === 'overview') {
+      const table = page.locator('.breakdown')
+      await page.setViewportSize({ ...DESKTOP, height: 1030 })
+      await page.screenshot({ path: join(OUT, 'overview.jpg'), quality: 92 })
+      await page.setViewportSize(DESKTOP)
+      await table.locator('button.line').first().click()
+      await table.locator('.detail').waitFor()
+      await table.screenshot({ path: join(OUT, 'spend.jpg'), quality: 92 })
+      await table.getByRole('link').first().click()
+      await page.waitForURL('**/admin/logs?**')
+      await page.locator('tbody tr').first().waitFor()
+    }
   }
   // "Your account": opened from the name at the foot of the sidebar.
   await page.goto(`${BASE}/admin/overview`)

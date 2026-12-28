@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { ensureSetupCode } from '../src/admin/signin'
 import { ensureInstance } from '../src/instance'
 import { getSetting } from '../src/settings'
 import { readSiteSecret, siteSource } from '../src/site'
@@ -24,7 +25,7 @@ async function claimed(opts: { resendStatus?: number } = {}) {
   deps.site = siteSource({ publicUrl: null, email: null, emailFrom: null, oidc: {} })
   await ensureInstance(deps.db, deps.now())
   const admin = client(deps, { origin: ORIGIN })
-  expect((await admin.post('/setup', owner)).status).toBe(200)
+  expect((await admin.post('/setup', { ...owner, code: await ensureSetupCode(deps) })).status).toBe(200)
   return { deps, admin, calls }
 }
 
@@ -42,7 +43,7 @@ test('an address set on the server is never replaced', async () => {
   deps.site = siteSource({ publicUrl: 'http://localhost', email: null, emailFrom: null, oidc: {} })
   await ensureInstance(deps.db, deps.now())
   const admin = client(deps, { origin: ORIGIN })
-  await admin.post('/setup', owner)
+  await admin.post('/setup', { ...owner, code: await ensureSetupCode(deps) })
   expect(await getSetting(deps.db, 'site.address')).toBeNull()
   expect((await admin.put('/settings/address', { address: 'https://other.example.com' })).status).toBe(409)
 })
@@ -99,7 +100,7 @@ test('an email service set on the server cannot be changed on the page', async (
   deps.site = siteSource({ publicUrl: null, email: server, emailFrom: 'alerts@example.com', oidc: {} })
   await ensureInstance(deps.db, deps.now())
   const admin = client(deps, { origin: ORIGIN })
-  await admin.post('/setup', owner)
+  await admin.post('/setup', { ...owner, code: await ensureSetupCode(deps) })
   expect((await admin.put('/settings/email', { service: 'resend', from: 'a@example.com', key: RESEND_KEY })).status).toBe(409)
   expect((await (await admin.get('/settings')).json() as any).email).toMatchObject({ fromServer: true, sender: 'postmark', works: true })
 })
@@ -136,7 +137,7 @@ test('a Cloudflare sender reports the domain setup error', async () => {
   deps.site = siteSource({ publicUrl: null, email: cloudflareSender({ send: async () => { throw Object.assign(new Error('x'), { code: 'E_SENDER_DOMAIN_NOT_CONFIGURED' }) } }), emailFrom: 'alerts@example.com', oidc: {} })
   await ensureInstance(deps.db, deps.now())
   const admin2 = client(deps, { origin: ORIGIN })
-  await admin2.post('/setup', owner)
+  await admin2.post('/setup', { ...owner, code: await ensureSetupCode(deps) })
 
   const res = await admin2.post('/settings/email/test')
   expect(res.status).toBe(502)

@@ -17,6 +17,7 @@ import { session } from '../session'
 import { setStatus } from '../status'
 import { onShow } from '../use-load'
 import RankList, { type RankRow } from './overview/RankList.vue'
+import SpendBreakdown from './overview/SpendBreakdown.vue'
 import SpendChart from './overview/SpendChart.vue'
 import UsageLine from './overview/UsageLine.vue'
 
@@ -53,6 +54,7 @@ const route = useRoute()
 const OVERVIEW_PATH = '/overview'
 const filters = computed(() => fromQuery(route.query))
 
+const spendQuery = ref<Record<string, string>>({})
 const data = ref<Overview | null>(null)
 const loading = ref(true)
 const error = ref<ApiError | null>(null)
@@ -96,11 +98,13 @@ async function load(quiet = false) {
   }
   const now = Date.now()
   const query = apiQuery(filters.value, now)
+  query.to ??= String(now + 1)
   void loadFailures(query, id, quiet)
   try {
     const o = await api<Overview>('/overview', { query })
     if (id !== loadId) return
     span.value = { from: Number(query.from), to: query.to ? Number(query.to) : now }
+    spendQuery.value = query
     data.value = o
     error.value = null
     loadedAt.value = Date.now()
@@ -366,6 +370,7 @@ const modelRows = computed<RankRow[]>(() => (data.value?.topModels ?? []).map((r
 
 function onChoose(key: string) {
   chosen.value = key
+  chartKind.value = 'namespace'
 }
 
 /** Automated app name to its owner's user id (admins only, see loadAgentOwners). */
@@ -429,12 +434,16 @@ const now = Date.now()
         <section class="card headline" :aria-label="t('Totals')" :aria-busy="loading && !data ? true : undefined">
           <span class="card-index">.01</span>
           <div class="lead">
-            <span class="kicker">{{ t('Spend') }}</span>
-            <span v-if="totals" ref="heroFigure" class="hero-figure num">{{ money(totals.spend) }}</span>
+            <span class="kicker">{{ t('Spend (USD)') }}</span>
+            <span v-if="totals" ref="heroFigure" class="hero-figure num">{{ totals.unknown && totals.unknown === totals.calls && totals.spend === 0 ? '—' : money(totals.spend) }}</span>
             <span v-else class="skeleton money-bar" />
             <span v-if="changes" class="change" :class="changes.spend.tone">
               <span aria-hidden="true">{{ ARROW[changes.spend.dir] }}</span> {{ changeText(changes.spend) }} <span class="vs">{{ spendBeforeText }}</span>
             </span>
+            <span v-if="totals && totals.spend > 0 && totals.reported != null" class="note">
+              {{ t('{reported} provider reported · {estimated} estimated', { reported: money(totals.reported), estimated: money(totals.estimated) }) }}
+            </span>
+            <span v-if="totals?.unknown" class="note">{{ t('Cost unavailable for {n} calls. Actual charges may be higher.', { n: count(totals.unknown) }) }}</span>
             <span v-if="data && data.ruleChecks.spend > 0" class="note">
               {{ ruleChecksNote }}
             </span>
@@ -494,9 +503,11 @@ const now = Date.now()
               <div class="block"><span class="value num">{{ money(w.value) }}</span></div>
             </div>
           </div>
-          <p v-if="showWeekStrip" class="chart-caption">{{ t('Point at the chart to read one day. Weekly totals shown below — they sum to the {spend} above.', { spend: money(totals?.spend) }) }}</p>
+          <p v-if="showWeekStrip" class="chart-caption">{{ t('Select a point for daily spend. The columns show up to eight recent weeks.') }}</p>
         </section>
       </div>
+
+      <SpendBreakdown v-if="data && !loading && !error" :key="JSON.stringify(logsQuery)" :query="spendQuery" :total="data.totals.spend" />
 
       <h2 class="visually-hidden">{{ t('Who spent it') }}</h2>
       <div class="grid lists">

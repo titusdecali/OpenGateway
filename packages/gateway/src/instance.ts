@@ -2,10 +2,6 @@ import type { Db } from './db/types'
 
 // Facts about this gateway as a whole, in the one-row `instance` table.
 
-// The person who deploys opens the dashboard right after. A stranger who finds the address later
-// needs the setup code from the server log instead.
-export const OPEN_CLAIM_WINDOW_MS = 60 * 60 * 1000
-
 /**
  * Makes the instance row on the first start, and returns it. Safe when several servers start at once:
  * the first insert wins and every server reads that same row.
@@ -25,10 +21,4 @@ export async function ensureInstance(db: Db, now: number, opts: { makeMasterKey?
     row = (await read())!
   }
   return { createdAt: row.created_at, masterKey: row.master_key }
-}
-
-/** True while the first admin may be created without the setup code from the log. */
-export async function openClaimWindow(db: Db, now: number): Promise<boolean> {
-  const row = await db.selectFrom('instance').select('created_at').where('id', '=', 1).executeTakeFirst()
-  return row !== undefined && now - row.created_at < OPEN_CLAIM_WINDOW_MS
 }

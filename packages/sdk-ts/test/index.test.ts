@@ -192,23 +192,18 @@ describe('openaiOptions', () => {
     expect(a!.get('x-gw-namespace')).toBe('a')
   })
 
-  it('keeps one request id across the OpenAI package\'s own retries of a call', async () => {
+  it('keeps concurrent identical calls distinct and replays only with the original id', async () => {
     const f = fake(json({}))
-    const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: f.fetch })
-    const o = gw.openaiOptions({ namespace: 'a' })
-    const body = '{"messages":[{"role":"user","content":"hi"}]}'
-    const first = { method: 'POST', headers: { 'x-stainless-retry-count': '0' }, body }
-    await o.fetch('https://gw/v1/chat/completions', first)
-    await o.fetch('https://gw/v1/chat/completions', { ...first, headers: { 'x-stainless-retry-count': '1' } })
-    await o.fetch('https://gw/v1/chat/completions', { ...first, headers: { 'x-stainless-retry-count': '2' } })
-    // A different call, and the same text sent again as a new call, each get a new id.
-    await o.fetch('https://gw/v1/chat/completions', { method: 'POST', headers: { 'x-stainless-retry-count': '0' }, body: '{"other":1}' })
-    await o.fetch('https://gw/v1/chat/completions', first)
-    const ids = f.calls.map((c) => c.headers.get('x-gw-request-id'))
-    expect(ids[1]).toBe(ids[0])
-    expect(ids[2]).toBe(ids[0])
-    expect(ids[3]).not.toBe(ids[0])
-    expect(ids[4]).not.toBe(ids[0])
+    const o = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: f.fetch }).openaiOptions({ namespace: 'a' })
+    expect(o.maxRetries).toBe(0)
+    const send = (id?: string, retry = 0) => o.fetch('https://gw/v1/chat/completions', {
+      method: 'POST', body: '{}', headers: { 'x-stainless-retry-count': String(retry), ...(id ? { 'x-gw-request-id': id } : {}) },
+    })
+    await Promise.all([send('a'), send('b')])
+    await send('a', 1)
+    await send('b', 1)
+    await expect(send(undefined, 1)).rejects.toThrow('original X-GW-Request-Id')
+    expect(f.calls.map(c => c.headers.get('x-gw-request-id'))).toEqual(['a', 'b', 'a', 'b'])
   })
 
   it('uses a token function in the fetch it returns', async () => {

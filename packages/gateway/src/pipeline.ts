@@ -263,7 +263,7 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     return json({
       request_id: req.requestId, model: model.id, provider: model.provider,
       output: { text: result.text, finish_reason: result.finishReason },
-      usage: { input_tokens: log.input_tokens, output_tokens: log.output_tokens, cached_tokens: log.cached_tokens, cost_usd: log.cost_usd, cost_source: log.cost_source },
+      usage: { input_tokens: log.input_tokens, output_tokens: log.output_tokens, cached_tokens: log.cached_tokens, cost_usd: log.cost_source === null ? null : log.cost_usd, cost_source: log.cost_source },
     })
   } catch (e) {
     // After a provider may have been reached, the request_id stays used, so the caller needs a new one.

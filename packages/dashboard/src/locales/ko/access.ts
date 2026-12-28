@@ -97,7 +97,7 @@ export default {
   'Copy it now. The gateway keeps no copy it can show again. When you close this panel, the access key is gone from the page.': '지금 복사하세요. 게이트웨이에는 다시 보여 줄 수 있는 사본이 없습니다. 이 패널을 닫으면 접근 키가 화면에서 사라집니다.',
   'Copy access key': '접근 키 복사',
   'Copy curl': 'curl 복사',
-  'Try it. This call runs as pasted.': '바로 시험해 보세요. 이 호출은 붙여 넣은 그대로 실행됩니다.',
+  'Set GW_TOKEN to the access key above. Check the app name before running.': 'GW_TOKEN에 위 액세스 키를 설정하세요. 실행 전에 앱 이름을 확인하세요.',
   'A curl call that uses the new access key': '새 접근 키를 사용하는 curl 호출',
   'Your grant: apps {namespaces}; {tiers}; access keys last up to {hours} hours.': '내 권한 범위: 앱 {namespaces}, {tiers}, 접근 키 유지 시간 최대 {hours}시간.',
   'Who the access key is for': '접근 키 대상',

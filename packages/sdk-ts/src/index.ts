@@ -36,7 +36,7 @@ export interface RunUsage {
   outputTokens: number
   cachedTokens: number
   costUsd: number | null
-  costSource: string
+  costSource: string | null
 }
 
 export interface RunResult {
@@ -52,6 +52,7 @@ export interface RunResult {
 export interface StreamUsage { inputTokens: number; outputTokens: number; cachedTokens: number }
 
 export interface OpenAIOptions {
+  maxRetries: 0
   baseURL: string
   apiKey: string
   defaultHeaders: Record<string, string>
@@ -152,9 +153,6 @@ export class GatewayStream implements AsyncIterable<string> {
   }
 }
 
-/** Calls whose request id is remembered for retries. Only the newest are kept. */
-const MAX_REMEMBERED_CALLS = 200
-
 export function createGateway(options: GatewayOptions) {
   const base = options.baseUrl.replace(/\/+$/, '')
   const doFetch = (...a: Parameters<typeof fetch>) => (options.fetch ?? globalThis.fetch)(...a)
@@ -223,17 +221,13 @@ export function createGateway(options: GatewayOptions) {
       )
     },
 
-    /** Settings for `new OpenAI(...)`. Each call gets a new `X-GW-Request-Id`, and the package's own retries of it keep that id. */
+    /** An explicit per-call id is required to safely replay an ambiguous transport failure. */
     openaiOptions(o: { namespace: string; tier?: Tier; purpose?: string }): OpenAIOptions {
-      // The OpenAI package retries a timeout, 429, or 5xx by itself, and marks a retry with the header
-      // `x-stainless-retry-count` (above 0). A retry must carry the id of the first attempt: the gateway
-      // accepts an id once, so a retry after a timeout cannot run (and bill) the call twice.
-      // Attempts of one call are matched by their body, which the package sends unchanged.
-      const lastId = new Map<string, string>()
       const defaultHeaders: Record<string, string> = { 'X-GW-Namespace': o.namespace }
       if (o.tier !== undefined) defaultHeaders['X-GW-Tier'] = o.tier
       if (o.purpose !== undefined) defaultHeaders['X-GW-Purpose'] = o.purpose
       return {
+        maxRetries: 0,
         baseURL: `${base}/v1`,
         // With a token function, the real value is set per request below. This key is only a placeholder.
         apiKey: typeof options.token === 'string' ? options.token : 'gw_set_per_request',
@@ -241,18 +235,13 @@ export function createGateway(options: GatewayOptions) {
         fetch: async (input, init) => {
           const headers = new Headers(input instanceof Request ? input.headers : undefined)
           if (init?.headers) new Headers(init.headers).forEach((v, k) => headers.set(k, v))
-          const body = typeof init?.body === 'string' ? init.body : null
-          const retry = Number(headers.get('x-stainless-retry-count') ?? 0) > 0
-          let id = retry && body !== null ? lastId.get(body) : undefined
-          if (id === undefined) {
-            id = crypto.randomUUID()
-            if (body !== null) {
-              lastId.set(body, id)
-              // Bounded: the oldest entries go first.
-              if (lastId.size > MAX_REMEMBERED_CALLS) lastId.delete(lastId.keys().next().value!)
+          // The body cannot identify a logical call. Two callers can send identical messages.
+          if (!headers.has('x-gw-request-id')) {
+            if (Number(headers.get('x-stainless-retry-count')) > 0) {
+              throw new Error('Retry requires the original X-GW-Request-Id.')
             }
+            headers.set('x-gw-request-id', crypto.randomUUID())
           }
-          headers.set('x-gw-request-id', id)
           if (typeof options.token === 'function') headers.set('authorization', `Bearer ${await getToken()}`)
           return doFetch(input, { ...init, headers })
         },

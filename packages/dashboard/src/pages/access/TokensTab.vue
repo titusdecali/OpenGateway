@@ -2,14 +2,14 @@
 import { t } from '../../i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, type GatewayToken, type Namespace, type Page, type Role, type User } from '../../api'
+import { allPages, api, type GatewayToken, type Namespace, type Page, type Role, type User } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { count, money, shortDate } from '../../format'
 import { tierName } from '../../models-logic'
 import { amountText, limitText, type AlertRule } from '../../alert-text'
 import { namespaceListText } from '../../token-form'
-import { useLoad } from '../../use-load'
+import { onShow, useLoad } from '../../use-load'
 import TokenDetail from './TokenDetail.vue'
 import TokenPanel from './TokenPanel.vue'
 
@@ -21,19 +21,21 @@ const props = defineProps<{ role: Role; userId: string }>()
 interface Grant { allowedNamespaces: string[]; allowedTiers: string[] | null; maxTtlHours: number }
 
 const isAdmin = computed(() => props.role === 'admin')
-const tokens = useLoad(() => api<Page<GatewayToken>>('/tokens', { query: { limit: 200 } }))
-const users = useLoad(() => (isAdmin.value ? api<Page<User>>('/users', { query: { limit: 200 } }) : Promise.resolve({ items: [], nextCursor: null } as Page<User>)))
-const namespaces = useLoad(() => (isAdmin.value ? api<Page<Namespace>>('/namespaces', { query: { limit: 200 } }) : Promise.resolve({ items: [], nextCursor: null } as Page<Namespace>)))
+const tokens = useLoad(() => allPages<GatewayToken>('/tokens'))
+const users = useLoad(() => (isAdmin.value ? allPages<User>('/users') : Promise.resolve({ items: [], nextCursor: null } as Page<User>)))
+const namespaces = useLoad(() => (isAdmin.value ? allPages<Namespace>('/namespaces') : Promise.resolve({ items: [], nextCursor: null } as Page<Namespace>)))
 const me = useLoad(() => (isAdmin.value ? Promise.resolve(null) : api<{ grant: Grant | null; admins?: { name: string; email: string }[] }>('/me')))
 // Spending limits also live on the Alerts page as rules. The column shows those too, so the two pages
 // agree. Every role tries to load them; a role the gateway still refuses gets an empty list here
 // (useLoad keeps an ApiError quiet in error.value, not thrown), and the column falls back to the
 // key's own daily/monthly fields.
-const rules = useLoad(() => api<{ rules: AlertRule[] }>('/alert-rules'))
+const rules = useLoad(() => api<{ rules: AlertRule[] }>('/alert-rules'), { showRefreshError: true })
 
 const nameOf = computed(() => new Map((users.data.value?.items ?? []).map((u) => [u.id, u.name])))
 const disabledOf = computed(() => new Map((users.data.value?.items ?? []).map((u) => [u.id, u.disabled === true])))
-const now = Date.now()
+const limitsKnown = computed(() => !!rules.data.value && !rules.error.value)
+const now = ref(Date.now())
+onShow(() => { now.value = Date.now() })
 
 /** True when the key's holder (a human key) or owner (an agent key) is turned off. Authenticate() already
  * refuses the key either way; this is only so the list does not keep calling it "Active". */
@@ -44,7 +46,7 @@ function ownerOff(tok: GatewayToken): boolean {
 
 type Row = GatewayToken & { state: 'Active' | 'Revoked' | 'Expired' | 'Owner turned off' }
 const rows = computed<Row[]>(() => (tokens.data.value?.items ?? []).map((t) => ({
-  ...t, state: t.revoked_at !== null ? 'Revoked' : t.expires_at !== null && t.expires_at < now ? 'Expired' : ownerOff(t) ? 'Owner turned off' : 'Active',
+  ...t, state: t.revoked_at !== null ? 'Revoked' : t.expires_at !== null && t.expires_at <= now.value ? 'Expired' : ownerOff(t) ? 'Owner turned off' : 'Active',
 })))
 // A link from a person's turn-off/grant/role panel ("Open Access keys") can pre-filter to the keys
 // they hold or own, so the admin who was just told exactly which keys are affected is not left to
@@ -87,7 +89,7 @@ function appRuleCovers(app: string, tok: GatewayToken): boolean {
 
 /** Spending-limit rules from the Alerts page that cover every call this key makes, an app's own limit included. */
 function ruleCaps(tok: GatewayToken): Rule[] {
-  return ((rules.data.value?.rules ?? []) as Rule[]).filter((r) => r.enabled && r.kind === 'cap' && (
+  return ((limitsKnown.value ? rules.data.value!.rules : []) as Rule[]).filter((r) => r.enabled && r.kind === 'cap' && (
     r.scopeType === 'all'
     || (r.scopeType === 'actor' && (r.scopeValue === '*' || r.scopeValue === tok.actor_id))
     || (r.scopeType === 'owner' && tok.owner_id !== null && (r.scopeValue === '*' || r.scopeValue === tok.owner_id))
@@ -117,7 +119,7 @@ function capEntries(tok: GatewayToken): CapEntry[] {
 
 function caps(tok: GatewayToken): string {
   const parts = capEntries(tok).map((e) => e.text)
-  return parts.length ? parts.join(', ') : t('No spending limit')
+  return parts.length ? parts.join(', ') : limitsKnown.value ? t('No spending limit') : t('Limits unverified')
 }
 
 /** Only what differs from a key's default (every app, every model, no end), joined by " · ". Empty for a default key. */
@@ -202,7 +204,8 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
       {{ t('Showing access keys for {name}.', { name: personName }) }}
       <RouterLink class="card-link" :to="showAllLink">{{ t('Show all access keys') }}</RouterLink>
     </p>
-    <p v-if="anyNoLimit" class="callout no-limit" role="status">
+    <p v-if="rules.error.value" class="callout no-limit" role="alert">{{ t('Limits unverified') }} <button class="card-link" @click="rules.reload">{{ t('Retry') }}</button></p>
+    <p v-if="limitsKnown && anyNoLimit" class="callout no-limit" role="status">
       {{ t('Some access keys have no spending limit, so they can spend without limit.') }}
       <RouterLink v-if="isAdmin" class="card-link" :to="{ path: '/alerts', query: { rule: 'new', kind: 'cap' } }">{{ t('Set a spending limit') }}</RouterLink>
     </p>
@@ -236,6 +239,7 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
             <span v-else>{{ e.text }}</span>
           </span>
         </template>
+        <span v-else-if="!limitsKnown" class="muted">{{ t('Limits unverified') }}</span>
         <RouterLink v-else-if="isAdmin" class="muted no-limit-link" :to="limitLink(row)" @click="onLinkClick">{{ t('No spending limit') }}</RouterLink>
         <span v-else class="muted">{{ t('No spending limit') }}</span>
       </template>
@@ -253,7 +257,7 @@ gw models</pre>
       :open="creating" :ctx="ctx" :start-apps="startApps" :users="users.data.value?.items ?? []" :known-namespaces="knownNamespaces"
       :grant="me.data.value?.grant ?? null" @close="onNewClose" @created="onCreated" @app-added="onAppAdded"
     />
-    <TokenDetail :token="open" :who="open ? who(open) : ''" :caps-text="open ? caps(open) : ''" :no-limit="open ? capEntries(open).length === 0 : false" :can-set-limit="isAdmin" @close="onDetailClose" @revoked="onRevoked" />
+    <TokenDetail :token="open" :who="open ? who(open) : ''" :caps-text="open ? caps(open) : ''" :no-limit="limitsKnown && open ? capEntries(open).length === 0 : false" :can-set-limit="isAdmin" @close="onDetailClose" @revoked="onRevoked" />
   </section>
 </template>
 

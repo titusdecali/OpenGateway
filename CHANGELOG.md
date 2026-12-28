@@ -8,6 +8,8 @@ Tested with a local fake provider. No real model has written a report yet.
 
 ### Added
 
+- **Spend by app and model.** Expand each app, provider and model combination to see token counts and reported or estimated USD. Open the matching calls for the same time range.
+
 - **Overview: vs previous.** Totals show the change against the range just before. Highlight cards name the largest changes.
 - **Overview: charts.** A usage line that reads new numbers every 15 seconds, with the previous range as a dashed line. Spend per namespace as lines or as bars, with one colour per namespace, "N more namespaces", and "No namespace".
 - **Written reports.** A report on the Overview numbers and questions about them, written by a model the gateway calls. Off by default. Logged under `gateway.insights`. Limit of 30 answers an hour per person.
@@ -16,6 +18,10 @@ Tested with a local fake provider. No real model has written a report yet.
 - **Docs.** `docs/integrating.md` and `docs/dashboard.md`.
 
 ### Changed
+
+- **First installation.** The first administrator needs the one-time setup code from the private gateway log. Setup verifies the requested spending limit before issuing the app key.
+- **Cost reporting.** Clients of `/v1/run` should accept null cost fields for unknown charges and `partial` for incomplete estimates. Unknown costs export as blank CSV cells. Existing records are unchanged.
+- **Integration.** Examples use the server's `GW_TOKEN` and identify the app for shared keys. The TypeScript SDK ships compiled JavaScript. Automatic client retries are disabled by default.
 
 - **Dashboard look.** Dark by default, with a light theme. Theme and language buttons at the top right of every screen. New logo.
 - **Overview report API.** `GET /admin/api/overview` also returns `previous` (totals and series for the range before). Calls with no namespace use the series key `""`.

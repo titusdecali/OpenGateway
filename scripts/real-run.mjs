@@ -42,7 +42,7 @@ const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); i
 let failed = 0
 
 try {
-  await admin('/setup', { name: 'Real run', email: 'real@example.com', password: 'real-run-password-1' })
+  await admin('/setup', { code: log.match(/Setup code: ([A-Z0-9-]+)/)[1], name: 'Real run', email: 'real@example.com', password: 'real-run-password-1' })
   await admin('/keys', { provider: 'openrouter', label: 'OpenRouter key', secret: key })
   const sync = await admin('/sync', {})
   check(sync.providers.openrouter?.ok === true, `model list updated from OpenRouter (${sync.providers.openrouter?.added ?? 0} models)`)

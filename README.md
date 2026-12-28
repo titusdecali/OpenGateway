@@ -1,48 +1,55 @@
-# OpenGateway - Open Source AI Gateway to monitor AI usage across apps and app features
+# OpenGateway
 
-OpenGateway sits between your apps and your AI providers, such as OpenRouter, OpenAI and Anthropic. Your apps call the gateway instead of the provider. The gateway picks a model, keeps your provider keys locked away, counts what every call costs, and emails you when spending passes a limit you set.
+See which apps and features use which AI models, how many tokens they consume and what they cost in USD. OpenGateway is an open-source gateway you host between your apps and AI providers. It keeps provider keys on the server and lets you set spending limits and alerts.
 
-You install it once, in your own Cloudflare account or on any server. It takes about five minutes, and you do not need to write code.
+**Only requests sent through the gateway appear in these totals.** Costs can be reported by the provider, estimated from prices or incomplete. Check your provider for your remaining credit balance and final charges.
 
-![The Overview page: spend over time, by app and by model](docs/screenshots/page-overview.jpg)
+[Set up a gateway](#set-it-up-for-your-company) · [Connect an app](docs/integrating.md) · [Copy the AI setup prompt](SETUP_PROMPT.md)
 
-## Who it is for
-
-- **The owner or consultant** who sets it up for a business, and sets spending limits and alerts.
-- **Developers, apps and features** that call it. Each one gets its own access key and never sees the provider key.
-- **Finance or managers** who read the dashboard and get the alert emails.
+[![Sample dashboard showing 30 days of spend and usage by app and model](docs/screenshots/overview.jpg)](docs/screenshots/page-overview.jpg)
 
 ## Set it up for your company
 
-Plan about a day for the steps below, then one app at a time after that. This covers Cloudflare, the fastest path. For Docker, a plain VM, Railway, Vercel, AWS, Google Cloud, Azure or Fly.io, see [docs/hosts/](docs/hosts/) and come back here after step 1.
+Choose a host. The walkthrough below covers Cloudflare and local Docker. For a VM, Railway, Vercel, AWS, Google Cloud, Azure or Fly.io, follow the [host guide](docs/hosts/) and return at step 2. If you already have a gateway, [connect your first app](docs/integrating.md).
 
 ### 1. Deploy
 
-Click this button, then click **Deploy** on Cloudflare's page. Nothing needs to be typed there.
+**Local trial with Docker Compose**
+
+For a new installation, open a private terminal in the repository. Keep any existing secrets and database intact. Skip key generation if you already have a configured `deploy/.env`.
+
+```sh
+cd deploy
+test -e .env || cp .env.example .env
+openssl rand -base64 32   # GW_MASTER_KEY
+openssl rand -hex 24      # POSTGRES_PASSWORD
+```
+
+Paste each generated value into its matching field in `deploy/.env`. Back up the master key privately. Then start the gateway and check its health.
+
+```sh
+docker compose up -d --build
+curl http://localhost:8787/healthz
+```
+
+Once you see `{"ok":true}`, open [local setup](http://localhost:8787/admin). [Docker guide and port settings](docs/hosts/docker.md)
+
+**Hosted on Cloudflare**
+
+Read the [Cloudflare guide](docs/hosts/cloudflare.md) first. The default setup stores the generated encryption key in D1 alongside the encrypted data. You can configure a separate Worker secret instead. Open private logs before visiting the site so you can retrieve the setup code.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/titusdecali/OpenGateway)
 
-The button copies the repository into your own GitHub account, builds the dashboard, creates the database the gateway uses, and deploys it as a Cloudflare Worker. It asks for no secrets: with none set, the gateway makes its own encryption key on first start and keeps it in that database. It does not set up email, a custom domain, or single sign-on; those are steps 6 and 7 below.
-
-This exact button has not yet been proven to work end to end (see "What has been tested for real" below). If it fails partway, [docs/hosts/cloudflare.md](docs/hosts/cloudflare.md) has the same steps by hand with `wrangler`.
-
-Prefer Docker or your own server?
-
-```
-cd deploy
-cp .env.example .env
-openssl rand -base64 32   # paste into GW_MASTER_KEY in deploy/.env, and keep a copy somewhere safe
-openssl rand -hex 24      # paste into POSTGRES_PASSWORD in deploy/.env
-docker compose up -d --build
-```
-
-Then open http://localhost:8787 and follow the same steps below. Full guide: [docs/hosts/docker.md](docs/hosts/docker.md).
+The button creates a repository and starts deployment. Its GitHub step remains unverified. The guide includes manual deployment instructions.
 
 ### 2. Claim the first account
 
-When Cloudflare says your Worker is live, click **Visit**. Do this within an hour of deploying: for that hour, the first person who opens the page becomes the owner, no code needed. After that hour it asks for a one-time code instead, printed to the Worker's log ([docs/hosts/cloudflare.md](docs/hosts/cloudflare.md) says where to read it).
+Open the gateway’s **/admin** page. Find the latest **Setup code** in the private server log. It works once and expires after 24 hours.
 
-Type your name and email. Press **Suggest a strong password** and let your browser save it, then press **Create account**.
+- **Cloudflare** — Open your Worker’s **Logs** and search for `Setup code`. [Where to look](docs/hosts/cloudflare.md#check-that-it-works)
+- **Docker** — From `deploy/`, run `docker compose logs gateway | grep "Setup code" | tail -1` in your own terminal.
+
+Enter the code, your name, email and a password of at least 10 characters. Save the password and select **Create account**. Keep the code and logs out of chat.
 
 ![Step 1: create your account](docs/screenshots/setup-1-claim.jpg)
 
@@ -60,25 +67,23 @@ Pick a provider, open its **Get a key** link, create a key there, and paste it i
 
 ### 5. Connect your first app
 
-Give it a name, such as "Website chat", and press **Create app and send a test message**.
+Name one app or feature, such as “Website chat”. Review its monthly limit (default $20), then select **Create app and send a test message**. This sends a real request and may cost money.
 
 ![Step 4: connect your first app](docs/screenshots/setup-4-app.jpg)
 
-You get an access key and the gateway's address. Paste both into any app that asks for an OpenAI key and address, or give them to whoever builds the app. The app gets a $20 monthly spending limit, which you can change.
+Save the **access key** immediately. It appears once. Copy the **gateway address** and **model** into your app’s server settings. Confirm the test succeeded and the limit was saved. [Verify the connection from your app](docs/integrating.md).
 
 <img src="docs/screenshots/setup-5-done-phone.jpg" alt="Setup on a phone" width="260">
 
+**For a local trial**, [send a request from your app](docs/integrating.md#3-verify-a-real-app-request) and check the result in **Calls**. The remaining setup steps cover shared use.
+
 ### 6. Set up email
 
-Without an email sender, sign-in codes and alerts print to the server log instead of reaching anyone's inbox, which does not scale past you. Pick one path:
+Without a sender, sign-in codes can appear in server logs. Keep logs private. Before inviting others, configure and test delivery.
 
-| Path | What it takes | Where |
-|---|---|---|
-| Resend or Postmark | A key and a From address. No redeploy. | Dashboard, **Settings** > Email: pick one, paste the key and From address, press **Save and send a test email**. If it fails, the dashboard names the real reason (a wrong key, or a From address not verified at that service) and the fix. |
-| Cloudflare's own email | No key, but a From domain onboarded for sending, and a redeploy. On the free Workers plan it can only email addresses verified in your Cloudflare account; any address needs Workers Paid. | Cloudflare dashboard, Email Service > Email Sending, then uncomment `send_email` in `wrangler.jsonc` and redeploy. |
-| Amazon SES, or SMTP on a non-Workers host | Environment variables or Worker secrets, no dashboard UI. | [docs/configuration.md](docs/configuration.md). |
-
-Resend or Postmark is the easiest path on Cloudflare: it needs no edit to `wrangler.jsonc` and no redeploy. See [docs/hosts/cloudflare.md](docs/hosts/cloudflare.md) for the exact Cloudflare email steps.
+- **Resend or Postmark** — Open **Settings → Email**, enter the API key and verified sender address, then select **Save and send test email**. Confirm it arrives.
+- **Cloudflare email** — Follow the [Cloudflare email steps](docs/hosts/cloudflare.md). This requires a configured sender domain and redeployment.
+- **Amazon SES or SMTP** — Follow the [email configuration guide](docs/configuration.md).
 
 ### 7. Add your team
 
@@ -93,19 +98,17 @@ People sign in with an email code, a password, or single sign-on. Everyone has a
 
 ### 8. Set spending caps and alerts for the whole business
 
-The $20 limit from step 5 covers only that one app. On **Alerts and limits**, add a cap or an alert for the whole business, for a namespace, or for a person, and say who gets the email. Also set a spending limit in each provider's own account; [the honest limit](#the-honest-limit) below says why. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
+The optional monthly limit from step 5 applies to that app and its children. On **Alerts and limits**, add a cap or an alert for the whole business, for a namespace, or for a person, and say who gets the email. Also set a spending limit in each provider's own account; [the honest limit](#the-honest-limit) below says why. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
 
-### Checklist
+### Before sharing access
 
-- [ ] The Worker, or your container, is live and reachable over HTTPS.
-- [ ] You are signed in as the first admin.
-- [ ] At least one provider key is active.
-- [ ] Email sends, or you have accepted that sign-in codes print to the log for now.
-- [ ] Your team is added, each with a role.
-- [ ] A spending cap exists for the whole business, not just the first app.
-- [ ] The first app's test call shows up on **Calls**.
+- [ ] The gateway is reachable over HTTPS. Private logs and backups are restricted.
+- [ ] Each person can sign in with the intended role. Test emails arrive.
+- [ ] A request from the actual app appears in **Calls** under the expected app, provider and model.
+- [ ] You compared recorded usage with the provider and reviewed incomplete costs.
+- [ ] You checked limits for the app, the whole gateway and the provider account.
 
-Read [the honest limit](#the-honest-limit) below before you hand out access keys.
+Review [the limitations](#the-honest-limit) and [production checks](docs/first-real-run.md) before moving live traffic.
 
 ## Use it in your app
 
@@ -113,18 +116,18 @@ In the API, an app is a namespace, an access key is a gateway token, and a model
 
 Say one product calls AI from three parts: a support chat widget, a script that reads invoices, and a nightly report. Give each its own namespace, its own access key, and its own spending limit, so one runaway part cannot spend another part's budget, and the dashboard can tell them apart.
 
-On **Access > Apps**, add `support.chat`, `invoices.reader`, and `reports.nightly`. On **Access > Access keys**, make one key per app: `support.chat` allowed `fast-cheap` and `fast-smart`; `invoices.reader` allowed only `smartest`, since it runs rarely; `reports.nightly` pinned to one exact model. Each key is shown once; store it where that part already keeps its other secrets. Each key's form links to **Alerts and limits**, where you give it a spending limit: $5 a day and $100 a month for `support.chat`, $2 a month for `invoices.reader`, $20 a month for `reports.nightly`.
+On **Access > Apps**, select **Add app** for each feature. This creates its access key and sends a test message. Save the key and set limits in **Alerts and limits**. Use **Access > Access keys** for additional keys or narrower permissions. [See the integration checklist](docs/integrating.md).
 
 ### Call it
 
-Any OpenAI-compatible client works: point its base URL at the gateway's address, use the access key as the API key, and pass a model choice instead of a model name. A key that allows only one app, like the three above, needs no other header.
+Use a client that supports **Chat Completions** and a custom base URL. The examples use the setup wizard’s single-app key. For TypeScript or Python, install the `openai` package in the app using its package manager. Set `GW_TOKEN` in your server’s secret store and replace the example address. A request can incur a charge.
 
-curl:
+curl (run in a private terminal with `GW_TOKEN` already set)
 
-```
-curl https://gateway.example.com/v1/chat/completions \
-  -H "Authorization: Bearer gw_..." -H "Content-Type: application/json" \
-  -d '{"model":"fast-cheap","messages":[{"role":"user","content":"Say hi in five words."}]}'
+```sh
+printf 'Authorization: Bearer %s\n' "$GW_TOKEN" | curl -sS https://gateway.example.com/v1/chat/completions \
+  -H @- -H "Content-Type: application/json" \
+  -d '{"model":"cheapest","messages":[{"role":"user","content":"Say hello in five words."}]}'
 ```
 
 TypeScript:
@@ -134,11 +137,12 @@ import OpenAI from 'openai'
 
 const gateway = new OpenAI({
   apiKey: process.env.GW_TOKEN,
+  maxRetries: 0,
   baseURL: 'https://gateway.example.com/v1',
 })
 
 const answer = await gateway.chat.completions.create({
-  model: 'fast-cheap',
+  model: 'cheapest',
   messages: [{ role: 'user', content: 'Say hi in five words.' }],
 })
 console.log(answer.choices[0].message.content)
@@ -152,20 +156,21 @@ from openai import OpenAI
 
 gateway = OpenAI(
     api_key=os.environ["GW_TOKEN"],
+    max_retries=0,
     base_url="https://gateway.example.com/v1",
 )
 answer = gateway.chat.completions.create(
-    model="fast-cheap",
+    model="cheapest",
     messages=[{"role": "user", "content": "Say hi in five words."}],
 )
 print(answer.choices[0].message.content)
 ```
 
-A key that allows more than one app also needs the header `X-GW-Namespace`. [docs/envelope.md](docs/envelope.md) has the gateway's own request format, the full header list, and both endpoints.
+A key that allows multiple apps or a wildcard also needs the header `X-GW-Namespace`. [docs/envelope.md](docs/envelope.md) has the gateway's own request format, the full header list, and both endpoints.
 
 ### Model choice or exact model
 
-A tier such as `fast-cheap` lets the gateway pick the best model that fits and fall back to another if the first one fails. Pin an exact model, from `GET /v1/models`, only when the app needs that one model by name; a pinned model has no fallback. The example above shows both: `support.chat` picks by tier, `reports.nightly` is pinned.
+A tier such as `fast-cheap` lets the gateway pick the best model that fits and fall back to another if the first one fails. Pin an exact model, from `GET /v1/models`, only when the app needs that one model by name; a pinned model has no fallback. The examples above use `cheapest`, the same choice the wizard tests. It can be a paid model.
 
 ### Streaming
 
@@ -185,14 +190,16 @@ The full list, with every other code, is in [docs/envelope.md](docs/envelope.md#
 
 ### See all AI usage
 
-**Overview**, shown at the top of this page, answers "what did we spend, and where did it go": totals, the change against the period before, and spend by app, by caller, and by model.
+**Overview → Spend by app and model** shows where the money went. Expand a row to see provider-reported and estimated USD, cached tokens and average cost. Select **View these calls** to inspect that app, model, provider and time range.
+
+![Expanded sample showing $18.65 estimated for eng.code-review and two incomplete calls](docs/screenshots/spend.jpg)
 
 **Calls** lists every call: which app, which model answered, how much it cost, and every model it tried first.
 
 ![The Calls page](docs/screenshots/page-logs.jpg)
 ![The Calls page with one call opened](docs/screenshots/page-logs-detail.jpg)
 
-**Access > Access keys** shows every key with how much of its limit it has used.
+**Access > Access keys** lists keys and applicable spending limits.
 
 ![Access keys and their spending limits](docs/screenshots/page-access-tokens.jpg)
 
@@ -267,7 +274,7 @@ Read this before you hand out access keys.
 | The gateway test suite (SQLite and Postgres 16), and the dashboard, CLI, TypeScript helper, and Python helper unit tests | Run, passing |
 | Every dashboard screen, desktop and phone, through the whole setup | Run in a browser with `scripts/screens.mjs` and reviewed screen by screen |
 | `docker compose up` (gateway, Postgres, Mailpit) | Run on a build machine, with a local test provider |
-| The Docker setup, step by step | The earlier five-step setup was run on a real `docker compose` project in November. The new four-step setup was run on a local server and on Cloudflare, not yet in Docker. |
+| The Docker setup, step by step | Four-step setup passed on a clean local Docker installation with Postgres and simulated responses. Verified limit retry, six calls, incomplete costs and restart persistence. |
 | An alert email through SMTP to Mailpit | Run |
 | The Vercel bundle under Node against a local Postgres | Run. The Vercel build, rewrite rule, and cron call were not tried on Vercel. |
 | Cloudflare Workers with D1 | A real deploy with no secret set, the setup in the browser, the database setup, and the scheduled jobs: run. The Deploy to Cloudflare button's own GitHub step failed with an error on Cloudflare's side, so the button is not proven end to end yet. |
@@ -280,7 +287,7 @@ Read this before you hand out access keys.
 | `ccusage` on a real machine (`gw usage import`) | **Not run.** The importer accepts the three JSON shapes in ccusage's docs. |
 | An AI check model call (chat or Jev adapter) | **Not run** |
 
-[docs/first-real-run.md](docs/first-real-run.md) is the owner's checklist for the rows marked not run. Do these checks with real keys before you rely on the gateway in production.
+[docs/first-real-run.md](docs/first-real-run.md) is the owner's checklist for the rows marked not run. Verify the host, providers and features you plan to use before relying on them in production.
 
 ## Documentation
 

@@ -70,7 +70,7 @@ const LANGS = computed<{ id: SnippetLang; label: string }[]>(() => [
 ])
 const exampleNamespace = computed(() => (created.value ? pickExampleNamespace(created.value.namespaces, props.knownNamespaces) : ''))
 const code = computed(() => (created.value
-  ? snippets(lang.value, { origin: location.origin, token: created.value.token, namespace: exampleNamespace.value, tier: created.value.allowedTiers?.[0] ?? 'fast-cheap' })
+  ? snippets(lang.value, { origin: location.origin, needsNamespace: !created.value.oneApp, namespace: exampleNamespace.value, tier: created.value.allowedTiers?.[0] ?? 'cheapest' })
   : ''))
 function onLang(id: SnippetLang) { lang.value = id }
 
@@ -220,7 +220,7 @@ function onClose() {
     :open="open" :title="created ? t('Your new access key') : t('New access key')" :description="created ? '' : isAdmin ? t('An access key is what a caller holds to use the gateway.') : t('An access key for you, inside your grant.')" @close="onClose"
   >
     <div v-if="created" class="reveal">
-      <GwKeyReveal :token="created.token" :title="created.label" :expires-at="created.expiresAt" :one-app="created.oneApp" :allowed-tiers="created.allowedTiers" />
+      <GwKeyReveal :token="created.token" :title="created.label" :expires-at="created.expiresAt" :one-app="created.oneApp" :model-choice="created.allowedTiers?.[0] ?? 'cheapest'" :allowed-tiers="created.allowedTiers" />
       <p v-if="isAdmin"><RouterLink class="card-link" :to="madeLimitLink">{{ t('Set a spending limit for this key') }}</RouterLink></p>
       <div v-if="created.ownerNotice" class="owner-notice">
         <p v-if="created.ownerNotice.status === 'sent'" class="saved" role="status">{{ t('Emailed {name} that they own this key.', { name: created.ownerName }) }}</p>
@@ -233,7 +233,7 @@ function onClose() {
       </div>
       <div>
         <div class="code-head">
-          <p class="muted example-label">{{ t('Try it. This call runs as pasted.') }}</p>
+          <p class="muted example-label">{{ t('Set GW_TOKEN to the access key above. Check the app name before running.') }}</p>
           <div class="segmented" role="group" :aria-label="t('Code language')">
             <button v-for="l in LANGS" :key="l.id" type="button" :aria-pressed="lang === l.id" @click="onLang(l.id)">{{ l.label }}</button>
           </div>

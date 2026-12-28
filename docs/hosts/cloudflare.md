@@ -6,10 +6,8 @@ For whoever wants no server to look after: the gateway runs as a Worker, with a 
 
 1. Click **Deploy to Cloudflare** in the README.
 2. On Cloudflare's page, keep the suggested settings and click **Deploy**. Nothing needs to be typed.
-3. When Cloudflare says the Worker is live, click **Visit**. The dashboard opens.
-4. Fill in your name, your email and a password. **Suggest a strong password** makes one; save it in your password manager. You are now the owner.
-
-Do step 4 within an hour of deploying. For one hour after its first start, the first person who opens the dashboard becomes the owner. After that hour, the dashboard asks for the setup code printed in the Worker's log (Workers > your Worker > Logs).
+3. Open **Workers & Pages → your Worker → Logs**. Click **Visit** to open the gateway. Find the latest `Setup code` line in the logs.
+4. At `/admin`, enter that code, your name, email and a password. Save your password, then select **Create account**. The code works once for 24 hours.
 
 The gateway makes its own master key on its first start and keeps it in the D1 database. To keep the master key apart from the data, set your own before the first start, as in step 4 of "Steps by hand".
 
@@ -118,29 +116,13 @@ The cron trigger in `wrangler.jsonc` calls the Worker every minute. The gateway 
 
 ## Check that it works
 
-Replace the address with yours.
+Open the Worker’s logs **before the first request**, including a health check. From the repository you can also run `npx wrangler@4 tail` in a private terminal. In another terminal, substitute your actual address and run
 
-```
-curl https://ai-gateway.<your-subdomain>.workers.dev/healthz
-```
-
-Expected: `{"ok":true}`. If you get status 500 with `"The gateway could not start."`, a setting is wrong. Read the log, which names it:
-
-```
-npx wrangler@4 tail
+```sh
+curl https://gateway.example.com/healthz
 ```
 
-Then open the dashboard address once, `https://ai-gateway.<your-subdomain>.workers.dev/admin`, with `wrangler tail` running. The first request prints a one-time setup code to the log, in a line like:
-
-```
-Setup code: ABCD-EFGH (open https://ai-gateway.<your-subdomain>.workers.dev/admin to finish setup)
-```
-
-Open that address, type the code, and make the first admin. The code works once and lasts 24 hours. If you missed it, delete the old one and open `/healthz` again while `wrangler tail` is running:
-
-```
-npx wrangler@4 d1 execute DB --remote --command "DELETE FROM login_codes WHERE purpose = 'setup'"
-```
+Expect `{"ok":true}`. For a 500 error, check the Worker log for the missing setting. The first startup with an empty user table prints a one-time `Setup code`. Enter it at `/admin`. If you missed it, check earlier Worker logs. A live code stays valid for 24 hours. When it expires, open the gateway again with logs visible to get a new code.
 
 Check the schedule. In the Cloudflare dashboard, open the Worker and look at its Logs. Each minute shows one run of the trigger. A job that fails is logged as `gateway: job <name> failed`.
 

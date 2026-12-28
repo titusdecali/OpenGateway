@@ -29,7 +29,7 @@ export interface AskTurn {
   content: string
   chart?: AskChart | null
   model?: string
-  costUsd?: number
+  costUsd?: number | null
   range?: { from: string; to: string }
   /** What the numbers cover, for the foot line. Reports have none. */
   plan?: AskPlan
@@ -249,7 +249,8 @@ export function chartValue(unit: AskChart['unit'], v: number): string {
 
 /** A cost far below a cent reads like a typo as a number ($0.000048). */
 const HALF_CENT = 0.005
-export function costText(usd: number | undefined): string {
+export function costText(usd: number | null | undefined): string {
+  if (usd === null) return t('Unknown cost')
   if (usd === 0) return t('free')
   if (usd !== undefined && usd > 0 && usd < HALF_CENT) return t('less than a cent')
   return money(usd)

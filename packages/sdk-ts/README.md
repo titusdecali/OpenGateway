@@ -7,7 +7,7 @@ It runs on Node 22, Bun, Deno, and Cloudflare Workers.
 ## Install
 
 In this workspace, add `"@ai-gateway/sdk": "workspace:*"` to your package.
-Then run `pnpm install`.
+Then run `pnpm install` and `pnpm --filter @ai-gateway/sdk build` from the repository root.
 
 ## Native call
 
@@ -69,7 +69,7 @@ A stream can be read once.
 ## Use with the official `openai` package
 
 `openaiOptions` gives the settings for `new OpenAI(...)`.
-Its `fetch` adds one `X-GW-Request-Id` to each call. The package's own retries of a call (after a timeout, a 429, or a 5xx) keep that id, because the gateway accepts an id only once and a retry must not run the call twice. Retries are matched by their body and by the `x-stainless-retry-count` header the package sets.
+Automatic retries are off. The helper creates a fresh request ID per call and preserves an explicit `X-GW-Request-Id`. If you need retries, generate a UUID once per logical call and supply it in that call’s headers on every attempt. Reusing an accepted ID within 24 hours returns a duplicate error. Check **Calls** before sending a new ID to avoid paying twice.
 Your own headers are kept.
 
 ```ts

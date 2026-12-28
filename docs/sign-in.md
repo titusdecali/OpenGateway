@@ -1,12 +1,12 @@
 # Signing in to the dashboard and the admin API
 
-For whoever sets up sign-in for a team. People sign in to the dashboard at `/admin` three ways: email and password, an email code, and single sign-on with Google, Microsoft, or Okta. The first admin is made on the setup page: in the first hour after the gateway first starts with no code, after that with a one-time setup code. A person can sign in only if an admin has added them first.
+For whoever sets up sign-in for a team. People sign in to the dashboard at `/admin` three ways: email and password, an email code, and single sign-on with Google, Microsoft, or Okta. The first admin is made on the setup page: use the one-time code from the private server log. A person can sign in only if an admin has added them first.
 
 A sign-in gives a session that lasts 12 hours. The session is not extended. A browser holds it in the cookie `gw_session` (HttpOnly, SameSite Lax, and Secure when `PUBLIC_URL` starts with `https://`). The gateway stores only a hash of the session value. Turning a user off, or changing their role, ends their sessions at once.
 
 ## The first admin
 
-For the first hour after the first start, the setup page needs no code. When the database has no user, the gateway also prints a setup code at start, for use after that hour:
+When no user exists, the gateway prints a one-time code in its private server log.
 
 ```
 Setup code: ABCD-EFGH (open https://gateway.example.com/admin to finish setup)
@@ -14,7 +14,7 @@ Setup code: ABCD-EFGH (open https://gateway.example.com/admin to finish setup)
 
 Find it in the server log. With Docker Compose: `docker compose logs gateway | grep "Setup code"`.
 
-1. Open `/admin`. The page asks for the code, an email address, and a name.
+1. Open `/admin`. The page asks for the code, an email address, a name and a password of at least 10 characters.
 2. Type them. The code works once and for 24 hours. On hosts that start new copies often (Vercel, Workers), a new copy leaves a live code alone, so the code you read from the log stays valid. Case and the dash do not matter.
 3. You are signed in as an admin.
 

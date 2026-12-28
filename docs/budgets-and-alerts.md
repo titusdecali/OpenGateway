@@ -7,7 +7,7 @@ For an admin who wants to stop or hear about spend before the provider's invoice
 These are limits of how the gateway counts. Plan around them.
 
 1. **A cap counts recorded spend only.** Calls still running when a cap is reached are not counted. Spend can pass a cap by the cost of the calls in flight.
-2. **Some spend is unknown and not counted.** A failed attempt that may have been billed before a fallback worked, and a stream that failed or that the caller left (it records $0 or the input only). Caps and alerts can undercount by these amounts. Your provider's invoice is the true figure.
+2. **Missing charges can delay a limit or alert.** Failed attempts and interrupted streams may still be billed. Only the known portion counts toward limits. Check incomplete calls against provider activity.
 3. **Windows are calendar windows in UTC.** A day cap resets at 00:00 UTC. A month cap resets on the 1st at 00:00 UTC.
 4. **Unusual-usage alerts start late.** A namespace or actor needs two earlier weeks of its own history for the same hour. A new one gets no unusual-usage alert for about two weeks.
 5. **Log retention cannot go under 32 days.** A month cap needs the whole current month, and unusual usage needs four weeks.

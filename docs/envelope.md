@@ -51,7 +51,16 @@ Expected, status 200:
 }
 ```
 
-`model` is the model that answered. If the first choice failed and the gateway fell back, this is the fallback. `cost_source` is `provider_reported` when the provider sent a cost, and `computed` when the gateway worked it out from catalog prices.
+`model` is the model that answered. If the first choice failed and the gateway fell back, this is the fallback. Read both cost fields together.
+
+| `cost_source` | Meaning of `cost_usd` |
+| --- | --- |
+| `provider_reported` | The provider supplied an amount, including an explicit zero. |
+| `computed` | Estimate from token counts and catalog prices. |
+| `partial` | Estimate for known usage only. Additional charges may be missing. |
+| `null` | Cost unknown. `cost_usd` is also `null`. |
+
+Preserve unknown values when importing data. The CSV export leaves unknown costs blank.
 
 ### Fields
 

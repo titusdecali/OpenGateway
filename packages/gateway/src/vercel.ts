@@ -44,7 +44,6 @@ async function start(): Promise<Ready> {
     defer: (p) => { work.add(p) }, setupCodeRenews: true, clientIp: { host: 'vercel' },
   }
   Object.assign(deps, await deps.site!.get(deps))
-  // The first start opens one hour to claim the gateway in the browser with no code.
   await ensureInstance(db, Date.now())
   // There is no restart on Vercel, so a code that ten wrong tries used up is renewed here, when a new copy starts.
   const setupCode = await ensureSetupCodeIfNoneLive(deps) ?? await renewBurntSetupCode(deps)

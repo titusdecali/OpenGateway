@@ -59,12 +59,14 @@ test('a pinned model is used', async () => {
   expect((await res.json() as any).model).toBe('openrouter/anthropic/claude-opus-5.5')
 })
 
-test('no usage in the answer: zero tokens, zero cost, computed', async () => {
+test('no usage in the answer: unknown cost, never free', async () => {
   const noUsage = JSON.stringify({ choices: [{ message: { content: 'x' }, finish_reason: 'stop' }] })
   const { deps } = await makeDeps((async () => new Response(noUsage, { status: 200 })) as unknown as typeof fetch)
   const { token } = await seed(deps)
-  expect((await run(deps, token, envelope())).status).toBe(200)
-  expect((await logs(deps))[0]).toMatchObject({ status: 'ok', input_tokens: 0, output_tokens: 0, cost_usd: 0, cost_source: 'computed' })
+  const res = await run(deps, token, envelope())
+  expect(res.status).toBe(200)
+  expect(await res.json()).toMatchObject({ usage: { cost_usd: null, cost_source: null } })
+  expect((await logs(deps))[0]).toMatchObject({ status: 'ok', input_tokens: 0, output_tokens: 0, cost_usd: 0, cost_source: null })
 })
 
 test('provider failure: caller gets provider_error without the provider text; the log keeps it', async () => {

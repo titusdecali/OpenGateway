@@ -86,7 +86,7 @@ export interface CallLogRow {
   rule_id: string | null       // the rule that blocked the call
   rule_hits: string | null     // JSON array of RuleHit, null when no rule matched
   input_tokens: number; output_tokens: number; cached_tokens: number
-  cost_usd: number; cost_source: 'provider_reported' | 'computed' | null
+  cost_usd: number; cost_source: 'provider_reported' | 'computed' | 'partial' | null
   error_code: string | null; metadata: string | null
 }
 
