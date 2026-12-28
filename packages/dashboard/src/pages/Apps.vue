@@ -172,12 +172,12 @@ onUnmounted(() => { active = false; clearInterval(timer) })
         <h2>{{ t('Connect an app') }}</h2>
         <form @submit.prevent="create">
           <label>{{ t('App name') }}
-            <input v-model="name" class="input" placeholder="support" maxlength="48" required autocomplete="off" autocapitalize="off" />
+            <input v-model="name" class="input" placeholder="myAppName" maxlength="48" required autocomplete="off" autocapitalize="off" />
           </label>
           <GwButton type="submit" variant="primary" :busy="busy">{{ t('Create reporting key') }}</GwButton>
         </form>
         <p v-if="keys.some(k => k.app === slug)">{{ t('This creates another key for') }} <strong>{{ slug }}</strong>{{ t('. Revoke the previous key after switching over.') }}</p>
-        <p v-else>{{ t('One key covers every feature and model.') }} {{ t('A feature called') }} <code>chat.reply</code> {{ t('appears as') }} <code>{{ slug || 'support' }}.chat.reply</code>.</p>
+        <p v-else>{{ t('One key covers every feature and model.') }} {{ t('A feature called') }} <code>chat.reply</code> {{ t('appears as') }} <code>{{ slug || 'myAppName' }}.chat.reply</code>.</p>
       </section>
       <section v-else class="panel">
         <h2>{{ t('Connect {app}', { app: created.app }) }}</h2>
@@ -193,7 +193,7 @@ onUnmounted(() => { active = false; clearInterval(timer) })
         </div>
         <p>{{ t('Give this prompt to your coding agent in the app’s project. It contains no key. Then use an AI feature and check Calls.') }}</p>
         <div class="actions">
-          <GwCopy :text="promptFor(created.app)" label="Copy setup prompt" @failed="showPrompt(created.id)" />
+          <GwCopy :text="promptFor(created.app)" label="Copy setup prompt" highlight @failed="showPrompt(created.id)" />
           <button class="btn ghost" :aria-expanded="openPrompt === created.id" @click="openPrompt === created.id ? openPrompt = '' : showPrompt(created.id)">{{ t('View prompt') }}</button>
           <a :href="repo + 'docs/integrating.md'" target="_blank" rel="noreferrer">{{ t('Manual guide') }} ↗</a>
           <GwButton @click="created = null; openPrompt = ''">{{ t('I saved the key') }}</GwButton>
@@ -229,7 +229,7 @@ onUnmounted(() => { active = false; clearInterval(timer) })
           <div v-if="!k.disabled_at && !created && openPrompt === k.id" class="manual">
             <p>{{ t('This prompt contains no key. Paste it into your coding agent in the app’s project.') }}</p>
             <textarea :id="'prompt-' + k.id" class="input" readonly :aria-label="t('Setup prompt for {app}', { app: k.app })" :value="promptFor(k.app)" />
-            <GwCopy :text="promptFor(k.app)" label="Copy setup prompt" @failed="showPrompt(k.id)" />
+            <GwCopy :text="promptFor(k.app)" label="Copy setup prompt" highlight @failed="showPrompt(k.id)" />
           </div>
         </article>
       </section>

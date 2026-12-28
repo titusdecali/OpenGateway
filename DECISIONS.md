@@ -241,3 +241,7 @@ The trusted installer now creates the first administrator. It accepts a password
 A browser can lose the response after key creation commits. Use a per-attempt nonce and a unique database constraint. The original authenticated session can repeat the request for ten minutes without storing recoverable keys in the database. Revocation retains the issuance marker so delayed requests cannot recreate a key. Keep the non-secret integration prompt accessible after setup and allow manual copying.
 
 Use call counts when no prices are available and show how many calls were priced. A missing price must not imply that a provider charged zero. App and provider rankings link to the same scoped records so operators can check an unexpected total.
+
+## Worker-compatible email and usage delivery
+
+The pinned workerd runtime rejected the error redirect mode during request construction. Use manual mode for the HTTP email adapter and reporting example. Reject redirect responses without forwarding credentials. Node mocks alone missed this, so verify request construction in workerd when changing the transport.

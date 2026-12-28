@@ -89,6 +89,8 @@ it('offers selectable prompts without secrets after clipboard denial and after s
     Response.json(opts.method === 'POST' ? issued : { items: [first, { ...first, id: 'key-2', app: 'editor' }] }))
   const w = view()
   await create(w)
+  expect(w.get('.gw-copy.highlight').text()).toBe('Copy setup prompt')
+  expect(w.findAll('.gw-copy.highlight')).toHaveLength(1)
   await click(w, 'Copy setup prompt')
   const text = w.get('textarea').element.value
   expect(text).toContain('for support.')
@@ -97,6 +99,7 @@ it('offers selectable prompts without secrets after clipboard denial and after s
   expect(w.get('textarea').element.readOnly).toBe(true)
   await click(w, 'I saved the key')
   await click(w, 'Setup prompt')
+  expect(w.get('.gw-copy.highlight').text()).toBe('Copy setup prompt')
   expect(w.get('textarea').element.value).toBe(text)
   w.unmount()
   const again = view()

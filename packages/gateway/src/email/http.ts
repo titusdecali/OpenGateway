@@ -14,7 +14,7 @@ export async function postForEmail(
 ): Promise<void> {
   let res: Response
   try {
-    res = await fetchFn(url, { method: 'POST', redirect: 'error', headers, body, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) })
+    res = await fetchFn(url, { method: 'POST', redirect: 'manual', headers, body, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) })
   } catch {
     throw new EmailError('network error')
   }

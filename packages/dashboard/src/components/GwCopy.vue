@@ -6,7 +6,7 @@ import { t } from '../i18n'
 // refuses (a page served over plain HTTP from another machine has no clipboard).
 //   <GwCopy :text="token" label="Copy token" />
 const emit = defineEmits<{ failed: [] }>()
-const props = withDefaults(defineProps<{ text: string; label?: string }>(), { label: 'Copy' })
+const props = withDefaults(defineProps<{ text: string; label?: string; highlight?: boolean }>(), { label: 'Copy' })
 
 // Long enough to see, short enough to copy again.
 const COPIED_MS = 2000
@@ -30,13 +30,15 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <button type="button" class="btn outline gw-copy" @click="onCopy">
+  <button type="button" class="btn gw-copy" :class="highlight ? 'highlight' : 'outline'" @click="onCopy">
     <span aria-live="polite">{{ result === 'copied' ? t('Copied') : result === 'failed' ? t('Select and copy by hand') : t(label) }}</span>
   </button>
 </template>
 
 <style scoped>
 .gw-copy { height: 32px; padding: 0 10px; min-width: 64px; }
+.gw-copy.highlight { background: #ffe34d; color: #111; border: 1px solid #ffe34d; }
+.gw-copy.highlight:hover { background: #ffed87; border-color: #ffed87; }
 /* At least a 40px touch target on phone. See the council's setup-visual finding 4. */
 @media (max-width: 640px) {
   .gw-copy { height: 40px; }

@@ -18,7 +18,7 @@ export async function reportUsage(env, event) {
       let response
       try {
         response = await fetch(new URL('/v1/usage', url), {
-          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(2000),
+          method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(2000),
           headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
           body,
         })
