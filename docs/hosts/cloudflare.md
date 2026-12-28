@@ -14,6 +14,8 @@ pnpm exec wrangler login
 pnpm setup:cloudflare
 ```
 
+Running the command again in a checkout with `.wrangler/opengateway.json` offers a read-only D1 check. It distinguishes a deferred first deployment, an unfinished administrator setup and an existing account. It prints next steps without creating resources or changing settings. If only the initial Worker secrets remain, restore the matching configuration first. In a new checkout restore your existing deployment configuration before running setup. The installer cannot discover installations in other checkouts.
+
 Check the account printed by Wrangler. With multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` to the intended account first. Run the installer yourself in a private terminal. Enter your own admin email and a unique password twice. Password input is hidden. The Worker receives a salted hash. Save your password in a password manager. Then choose how to send email.
 
 1. **AgentMail, no domain required** — Approve creation of a free sender and type the six-digit verification code in your terminal. The helper saves credentials privately in `.env.agentmail.json` and uploads them as Worker secrets when you approve deployment. [Limits, existing accounts and resuming setup](../email.md#free-sender-without-a-domain).

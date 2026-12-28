@@ -133,3 +133,33 @@ test('skipping email needs no provider or DNS and keeps the password hash out of
   }, () => assert.fail('unexpected provider call'))
   assert.deepEqual(calls, ['d1'])
 })
+
+import { existingSetup } from './setup-cloudflare.mjs'
+
+for (const [state, results, expected] of [
+  ['deferred first deploy', [0], 'deferred first deployment'],
+  ['no account', [1, 0], 'pnpm setup:admin'],
+  ['account exists', [1, 1], 'Installer settings cannot reset passwords'],
+]) {
+  test('existing setup is read only for ' + state, async () => {
+    const out = []
+    const pending = [...results]
+    const run = (...args) => {
+      assert.deepEqual(args.slice(0, 6), ['d1', 'execute', 'DB', '--config', '.wrangler/opengateway.json', '--remote'])
+      assert.match(args[7], /^SELECT EXISTS/)
+      return JSON.stringify([{ success: true, results: [{ present: pending.shift() }] }])
+    }
+    assert.equal(await existingSetup(async () => 'y', run, file => !file.endsWith('-admin'), s => out.push(s)), true)
+    assert.ok(out.join(' ').includes(expected))
+    assert.equal(pending.length, 0)
+    if (state === 'account exists') assert.doesNotMatch(out.join(' '), /secret bulk|--secrets-file/)
+  })
+}
+
+test('declining checks or losing configuration never falls through to new provisioning', async () => {
+  const skip = async () => 'n'
+  assert.equal(await existingSetup(skip, assert.fail, () => true, () => {}), true)
+  assert.equal(await existingSetup(skip, assert.fail, () => false), false)
+  await assert.rejects(existingSetup(skip, assert.fail, file => file.startsWith('.env.')), /Restore/)
+  await assert.rejects(existingSetup(async () => 'yes', () => '[{}]', () => true, () => {}), /Cannot verify/)
+})

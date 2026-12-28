@@ -95,6 +95,9 @@ it('offers selectable prompts without secrets after clipboard denial and after s
   const text = w.get('textarea').element.value
   expect(text).toContain('for support.')
   expect(text).toContain('OPENGATEWAY_REPORT_KEY')
+  expect(text).toContain('If missing')
+  expect(text).toContain('key I just created')
+  expect(text).toContain('staging and production separate')
   expect(text).not.toContain(issued.key)
   expect(w.get('textarea').element.readOnly).toBe(true)
   await click(w, 'I saved the key')

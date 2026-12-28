@@ -15,7 +15,7 @@
     "setup:admin": "node scripts/setup-admin.mjs",
     "setup:email": "node scripts/setup-email.mjs",
     "setup:cloudflare": "pnpm --filter @ai-gateway/dashboard build && node scripts/setup-cloudflare.mjs",
-    "deploy:cloudflare": "pnpm --filter @ai-gateway/dashboard build && wrangler deploy --config .wrangler/opengateway.json",
+    "deploy:cloudflare": "pnpm --filter @ai-gateway/dashboard build && wrangler deploy --config .wrangler/opengateway.json --keep-vars",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

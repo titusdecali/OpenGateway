@@ -245,3 +245,7 @@ Use call counts when no prices are available and show how many calls were priced
 ## Worker-compatible email and usage delivery
 
 The pinned workerd runtime rejected the error redirect mode during request construction. Use manual mode for the HTTP email adapter and reporting example. Reject redirect responses without forwarding credentials. Node mocks alone missed this, so verify request construction in workerd when changing the transport.
+
+## Recover setup without replacing existing installations
+
+A saved configuration can belong to an active Worker or an interrupted first deployment. Offer an opt-in read-only D1 check and print the appropriate private next step. Never replay a master key, change a password or provision resources on this path. Keep deployment separate from diagnosis. Issuing a reporting key does not configure the app host, so the prompt checks each environment and directs the operator to save the existing key privately. Limit sender failure diagnostics to known transport categories to avoid logging codes.

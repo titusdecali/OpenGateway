@@ -47,3 +47,16 @@ test('the sender is read once, so removing the email service mid-send still logs
   await settle()
   expect(lines.at(-1)).toBe('OpenGateway sign-in code: emailed to bea@example.com through resend.')
 })
+
+test.each(['HTTP 403', 'network error'])('reports safe recovery delivery diagnostics for %s', async reason => {
+  const { deps, settle } = await makeDeps()
+  await seed(deps)
+  await addUser(deps, 'bea', 'engineer')
+  deps.emailFrom = 'gateway@example.com'
+  deps.email = { name: 'agentmail', send: async () => { throw new EmailError(reason) } }
+  const lines = captureLogs()
+  await sendSigninCode(deps, 'bea@example.com')
+  await settle()
+  expect(lines.join(' ')).toContain(`agentmail (${reason})`)
+  expect(lines.join(' ')).not.toContain('bea@example.com')
+})

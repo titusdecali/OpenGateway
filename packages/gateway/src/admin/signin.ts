@@ -1,3 +1,4 @@
+import { EmailError } from '../email/types'
 import { fail } from '../errors'
 import { utc } from '../alerts/message'
 import type { Db } from '../db/types'
@@ -167,9 +168,11 @@ async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailF
   try {
     await sender.send({ from: deps.emailFrom, to: [email], ...signinCodeEmail(shown, minutes, email, deps.publicUrl ? new URL(deps.publicUrl).host : null) })
     console.log(`OpenGateway sign-in code: emailed to ${email} through ${sender.name}.`)
-  } catch {
-    // A sender error can echo the message. Never log it or the live code.
-    console.error(`OpenGateway sign-in email failed through ${sender.name}. Check the sender in Settings.`)
+  } catch (error) {
+    // Never print a provider response, address, or live code. Only allow known transport summaries.
+    const reason = error instanceof EmailError && /^(HTTP [1-5][0-9]{2}|network error)$/.test(error.message)
+      ? error.message : 'delivery error'
+    console.error(`OpenGateway sign-in email failed through ${sender.name} (${reason}). Check the sender in Settings.`)
     await deps.db.updateTable('login_codes').set({ used_at: deps.now() })
       .where('purpose', '=', 'signin').where('code_hash', '=', await signinHash(email, code)).execute()
   }

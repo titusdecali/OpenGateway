@@ -7,7 +7,7 @@ description: Add or audit OpenGateway usage reporting when creating or changing 
 
 Find the app’s existing provider adapter, reporting helper and feature naming convention. Instrument the shared server-side boundary closest to the provider attempt. Pass feature names from the caller. Check background jobs, retries hidden by SDKs, fallbacks and streams. Avoid duplicating an existing hook. Preserve the provider, endpoint, authentication, model, timing, streaming, retry policy and user-visible errors. A response served entirely from the app cache makes no provider call.
 
-Use the existing server secrets `OPENGATEWAY_URL` (trusted HTTPS origin) and `OPENGATEWAY_REPORT_KEY` (write-only, scoped to this app). If missing, identify the required configuration for the operator in **Apps → Create reporting key**. Never request, print or commit secret values. Never embed a key in a browser or mobile bundle. Keep provider keys in the app’s existing server environment.
+Use the existing server secrets `OPENGATEWAY_URL` (trusted HTTPS origin) and `OPENGATEWAY_REPORT_KEY` (write-only, scoped to this app). Check setting names only. If missing, first ask the operator to use their saved key privately. Give exact host-specific steps for the intended environment, including any restart or deployment. Create a key in **Apps** only when needed. Do not mix staging and production. Never request, print or commit secret values. Never embed a key in a browser or mobile bundle. Keep provider keys in the app’s existing server environment.
 
 ## Reporting contract
 

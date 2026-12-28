@@ -15,6 +15,8 @@ Store these settings in the app’s **server** environment. Keep secrets out of 
 | `OPENGATEWAY_URL` | Your OpenGateway URL, such as `https://ai.example.org`. Leave off `/admin` and `/v1`. |
 | `OPENGATEWAY_REPORT_KEY` | The write-only `ogr_…` key shown once. |
 
+Creating a reporting key does not install it on your app server. Save it privately before copying the setup prompt. Use the prompt in your app project to get host-specific instructions. If you already have a saved key, reuse it for the same environment. Set both values on each server that makes AI calls, then restart or redeploy as required. Keep staging and production separate.
+
 A reporting key can submit records for one app. It cannot read data or make model calls. To rotate, create another key for the same app, switch the server secret, confirm a new report and choose **Revoke** on the old key in **Apps**. Disabling the owner also disables their keys.
 
 **If the connection drops while creating a key**, choose **Retry request** in the same tab within 10 minutes, using the same sign-in session. OpenGateway returns the same key. After that window or a new sign-in, check the key list and revoke any unused key before creating another.

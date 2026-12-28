@@ -77,7 +77,7 @@ const reveal = ref(false)
 const confirm = ref('')
 const origin = location.origin
 const repo = 'https://github.com/titusdecali/OpenGateway/blob/main/'
-const promptFor = (app: string) => `Connect this app to my OpenGateway at ${origin} using the reporting skill at ${repo}skills/opengateway-reporting/SKILL.md and the integration guide at ${repo}docs/integrating.md. Install the skill in this project and add a reminder to the project agent instructions. Use the existing server secrets OPENGATEWAY_URL and OPENGATEWAY_REPORT_KEY for ${app}. Never print secrets or ask for them in chat. Preserve direct provider calls and streaming. Use a shared background helper for each provider attempt, with stable feature names, the actual provider and model, usage, USD cost when known, timing and outcome. Exclude prompts, responses and personal data. Retry delivery with the same request ID. Test duplicates, failures and streaming without real charges. Show me how to verify the first report in Calls and keep future AI calls covered.`
+const promptFor = (app: string) => `Connect this app to my OpenGateway at ${origin} using the reporting skill at ${repo}skills/opengateway-reporting/SKILL.md and the integration guide at ${repo}docs/integrating.md. Install the skill in this project and add a reminder to the project agent instructions. Check whether OPENGATEWAY_URL and OPENGATEWAY_REPORT_KEY are configured on the intended app servers for ${app}. Reuse them when present. If missing, give me exact private setup steps for my host using the key I just created. Keep staging and production separate. Never print secrets or ask for them in chat. Preserve direct provider calls and streaming. Use a shared background helper for each provider attempt, with stable feature names, the actual provider and model, usage, USD cost when known, timing and outcome. Exclude prompts, responses and personal data. Do not report calls already routed through OpenGateway. Keep delivery failures out of the AI response path. Retry transient delivery failures with the same request ID and body. Test duplicates, failures and streaming without real charges. Ask before deploying or making paid calls. Show me how to verify the first report in Calls and Overview and keep future AI calls covered.`
 const date = (time: number) => new Date(Number(time)).toLocaleString()
 let timer: ReturnType<typeof setInterval> | undefined
 let sequence = 0
@@ -181,7 +181,7 @@ onUnmounted(() => { active = false; clearInterval(timer) })
       </section>
       <section v-else class="panel">
         <h2>{{ t('Connect {app}', { app: created.app }) }}</h2>
-        <p role="status">{{ t('Save these on your app’s server. The key can only submit usage and is shown once. Keep it out of chat and browser code.') }}</p>
+        <p role="status">{{ t('1. Save the key in your password manager before leaving this page. It is shown once. Never share it in chat or screenshots.') }}</p>
         <div class="secret">
           <div><strong>OPENGATEWAY_URL</strong><code>{{ origin }}</code></div>
           <GwCopy :text="origin" label="Copy URL" />
@@ -191,7 +191,7 @@ onUnmounted(() => { active = false; clearInterval(timer) })
           <button class="btn ghost" @click="reveal = !reveal">{{ reveal ? t('Hide') : t('Show') }}</button>
           <GwCopy :text="created.key" label="Copy key" />
         </div>
-        <p>{{ t('Give this prompt to your coding agent in the app’s project. It contains no key. Then use an AI feature and check Calls.') }}</p>
+        <p>{{ t('2. Copy the setup prompt into your app’s coding agent. It contains no key. Follow its instructions to save both settings on your server.') }}</p>
         <div class="actions">
           <GwCopy :text="promptFor(created.app)" label="Copy setup prompt" highlight @failed="showPrompt(created.id)" />
           <button class="btn ghost" :aria-expanded="openPrompt === created.id" @click="openPrompt === created.id ? openPrompt = '' : showPrompt(created.id)">{{ t('View prompt') }}</button>
@@ -213,7 +213,7 @@ onUnmounted(() => { active = false; clearInterval(timer) })
                 <p>{{ t('Last report {date}', { date: date(k.latest.time) }) }} · {{ t(k.latest.status === 'ok' ? 'Success' : k.latest.status === 'failed' ? 'Failed' : 'Cancelled') }}</p>
                 <p><code>{{ k.latest.namespace }}</code> · <GwProvider :provider="k.latest.provider" /> · {{ k.latest.model }} · {{ amount(k.latest) }}</p>
               </template>
-              <p v-else>{{ t('Waiting for the first report') }}</p>
+              <p v-else>{{ t('Waiting for the first report. Check both server settings, restart or redeploy, then use an AI feature.') }}</p>
             </div>
           </div>
           <template v-if="confirm === k.id">

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test, vi } from 'vitest'
 import { hashPassword } from '../src/admin/password'
 import { openD1 } from '../src/db/d1'
@@ -229,7 +230,7 @@ test('the EMAIL send_email binding sends the sign-in code through Cloudflare', a
 test('the Worker bundle holds nothing that only runs on Node', async () => {
   const { build } = await import('esbuild')
   const result = await build({
-    entryPoints: [new URL('../src/worker.ts', import.meta.url).pathname], bundle: true, write: false, metafile: true,
+    entryPoints: [fileURLToPath(new URL('../src/worker.ts', import.meta.url))], bundle: true, write: false, metafile: true,
     platform: 'neutral', format: 'esm', target: 'es2022', conditions: ['workerd', 'worker', 'browser'], mainFields: ['module', 'main'], logLevel: 'silent',
     // A Node module left unresolved would fail the build below, which is what this test is for.
   }).catch((e: { errors?: { text: string }[] }) => { throw new Error(`The Worker bundle needs something Node-only: ${(e.errors ?? []).map((x) => x.text).slice(0, 5).join('; ')}`) })

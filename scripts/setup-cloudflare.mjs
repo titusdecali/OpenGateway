@@ -1,4 +1,4 @@
-// Fresh installations only. Wrangler owns authentication. Keep deployment state out of Git.
+// Existing installations have a separate read-only recovery path. Wrangler owns authentication. Keep deployment state out of Git.
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -88,16 +88,47 @@ export async function setup(ask, run, save, createMail = provision) {
   }
 }
 
+// Never replay the initial secret bundle against a live installation or regenerate keys.
+// Only query the schema and whether any user exists. No email or credentials leave D1.
+export async function existingSetup(ask, run, exists = existsSync, log = console.log) {
+  if (!exists(file)) {
+    if (exists(secretFile)) throw new Error(`Found ${secretFile} without ${file}. Restore the matching configuration from backup. Do not create another database.`)
+    return false
+  }
+  log(`Found ${file}. Keeping the existing Worker, database, sender and keys. No changes will be made.`)
+  log('For an existing installation, back up the database and settings before updating. See docs/operating.md.')
+  if (!/^y(es)?$/i.test(await ask('Check this Cloudflare account for an unfinished administrator setup? Read-only D1 check [y/N] '))) return true
+  const query = sql => {
+    const [res] = JSON.parse(run('d1', 'execute', 'DB', '--config', file, '--remote', '--command', sql, '--json'))
+    const value = res?.results?.[0]?.present
+    if (res?.success !== true || (value !== 0 && value !== 1)) throw new Error('Cannot verify the D1 binding. Check the account and configuration before continuing.')
+    return value === 1
+  }
+  if (!query("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='users') AS present")) {
+    log('No account table yet. Confirm the D1 binding and check whether the Worker has already been deployed.')
+    if (exists(secretFile)) log(`Only for a deferred first deployment of this exact Worker, run pnpm exec wrangler deploy --config ${file} --secrets-file ${secretFile}`)
+    log('For a deployed Worker, visit /healthz and /admin to initialize it. Never replay the original secret bundle on a running installation.')
+    return true
+  }
+  if (query('SELECT EXISTS(SELECT 1 FROM users) AS present')) {
+    log('An account already exists. Sign in at /admin. For recovery use an email code. Installer settings cannot reset passwords.')
+  } else {
+    log('No account yet. Open /admin first. If setup is still incomplete, configure the first administrator privately.')
+    if (!exists('.env.opengateway-admin')) log('Generate private administrator settings with pnpm setup:admin')
+    log(`Confirm the intended Worker before uploading. This creates a Worker deployment: pnpm exec wrangler secret bulk .env.opengateway-admin --config ${file}`)
+  }
+  log('To update in place after reviewing the release, run pnpm deploy:cloudflare. Then check /healthz and sign in at /admin.')
+  return true
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ui = terminal()
   try {
-    if (existsSync(secretFile)) throw new Error(`${secretFile} already exists. Preserve it and use the existing deployment instructions.`)
-    if (existsSync(file)) throw new Error(`${file} already exists. Use pnpm deploy:cloudflare for updates.`)
     const run = (...args) => execFileSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...args], {
       encoding: 'utf8', stdio: ['inherit', args[0] === 'deploy' || args[0] === 'whoami' ? 'inherit' : 'pipe', 'inherit'],
     })
     run('whoami')
-    await setup(ui.ask, run, (config, mail, hash) => {
+    if (!await existingSetup(ui.ask, run)) await setup(ui.ask, run, (config, mail, hash) => {
       mkdirSync('.wrangler', { recursive: true })
       saveWorkerSecrets(mail, hash, secretFile)
       writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
