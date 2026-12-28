@@ -7,8 +7,8 @@ import { t } from './i18n'
 import { session } from './session'
 
 export interface Overview {
-  totals: { reported?: number; estimated?: number; unknown?: number; spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
-  series: { bucket: number; namespace: string; spend: number; calls: number }[]
+  totals: { reportedCalls?: number; estimatedCalls?: number; reported?: number; estimated?: number; unknown?: number; spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
+  series: { bucket: number; unknown?: number; namespace: string; spend: number; calls: number }[]
   topNamespaces: { unknown?: number; namespace: string; spend: number; calls: number }[]
   reportedApps?: { key: string; spend: number; calls: number; unknown: number }[]
   topActors: { unknown?: number; actor: string; spend: number; calls: number }[]

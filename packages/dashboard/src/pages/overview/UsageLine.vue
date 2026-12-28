@@ -60,10 +60,12 @@ const y = (v: number) => PAD_TOP + innerH - (v / top.value) * innerH
 
 function path(key: 'now' | 'before'): string {
   let d = ''
+  let start = true
   props.points.forEach((p, i) => {
     const v = p[key]
-    if (v === null) return
-    d += `${d ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`
+    if (v === null) { start = true; return }
+    d += `${start ? 'M' : 'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`
+    start = false
   })
   return d
 }
@@ -73,12 +75,13 @@ const beforePath = computed(() => path('before'))
 const last = computed(() => {
   for (let i = props.points.length - 1; i >= 0; i--) {
     const v = props.points[i]!.now
+    if (props.points[i]!.incomplete && v === null) return null
     if (v !== null) return { cx: x(i), cy: y(v) }
   }
   return null
 })
 
-const ticks = computed(() => [0, 0.5, 1].map((f) => ({ y: y(top.value * f), label: fmt(top.value * f) })))
+const ticks = computed(() => (props.metric === 'calls' && top.value === 1 ? [0, 1] : [0, 0.5, 1]).map((f) => ({ y: y(top.value * f), label: fmt(top.value * f) })))
 
 function label(at: number): string {
   const d = new Date(at)
@@ -103,7 +106,7 @@ const hovered = computed(() => {
   if (hover.value === null) return null
   const p = props.points[hover.value]
   if (!p) return null
-  return { x: x(hover.value), p, when: label(p.at), now: p.now === null ? null : fmt(p.now), before: p.before === null ? null : fmt(p.before) }
+  return { x: x(hover.value), p, when: label(p.at), now: p.incomplete ? (p.now === null ? t('Unknown') : t('{cost} (partial)', { cost: fmt(p.now) })) : p.now === null ? null : fmt(p.now), before: p.before === null ? null : fmt(p.before) }
 })
 
 function onMove(e: MouseEvent) {
@@ -121,6 +124,7 @@ const summary = computed(() => {
   const now = props.points.reduce((a, p) => a + (p.now ?? 0), 0)
   const before = props.points.reduce((a, p) => a + (p.before ?? 0), 0)
   const vars = { now: fmt(now), before: fmt(before) }
+  if (props.points.some(p => p.incomplete)) return t('Known spend over time. Some calls have no price.')
   if (props.metric === 'spend') {
     return props.compare ? t('Spend over time: {now} in this range, {before} in the range before it.', vars) : t('Spend over time: {now} in this range.', vars)
   }

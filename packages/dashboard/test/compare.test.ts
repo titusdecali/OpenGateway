@@ -80,3 +80,21 @@ describe('linePoints', () => {
     expect(linePoints(o, from, to, DAY, 'calls', 13 * DAY)[0]).toEqual({ at: 10 * DAY, now: 2, before: 3 })
   })
 })
+
+it('gaps unpriced buckets, marks known subtotals, and preserves true zero and all call counts', () => {
+  const o = overview({
+    series: [
+      { bucket: DAY, namespace: 'a', spend: 0, calls: 1, unknown: 1 },
+      { bucket: 2 * DAY, namespace: 'a', spend: 0, calls: 1, unknown: 1 },
+      { bucket: 2 * DAY, namespace: 'b', spend: .05, calls: 2 },
+      { bucket: 3 * DAY, namespace: 'b', spend: 0, calls: 1 },
+    ],
+    previous: { from: 0, to: DAY, totals: totals({ unknown: 1 }), series: [] },
+  })
+  expect(linePoints(o, DAY, 4 * DAY, DAY, 'spend', 4 * DAY)).toEqual([
+    { at: DAY, now: null, before: null, incomplete: true },
+    { at: 2 * DAY, now: .05, before: null, incomplete: true },
+    { at: 3 * DAY, now: 0, before: null },
+  ])
+  expect(linePoints(o, DAY, 4 * DAY, DAY, 'calls', 4 * DAY).map(p => p.now)).toEqual([1, 3, 1])
+})

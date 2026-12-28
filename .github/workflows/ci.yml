@@ -50,6 +50,10 @@ jobs:
         run: pnpm typecheck
       - name: Builds
         run: pnpm build
+      - name: Reporting browser checks on isolated SQLite
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          node scripts/screens.mjs "$RUNNER_TEMP/reporting" --only=setup
       - name: Import the packaged SDK on Node
         run: |
           target=$(mktemp -d)

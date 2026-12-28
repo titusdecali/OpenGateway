@@ -34,6 +34,8 @@ The dashboard only returns a provider key hint. Copy new OpenGateway app keys wh
 
 ## Reporting keys
 
+During issuance, the dashboard stores a random request ID and app name in the tab’s session storage for recovery. The authenticated issuing session can retry the same request for ten minutes. The database stores hashes of the request identifier and key. Revocation immediately prevents recovery. After saving the key, the setup prompt remains available without revealing the key.
+
 Treat a reporting key like a server secret. It cannot spend provider credits or read the dashboard. Anyone who obtains it can submit false usage for that app, affect alerts and consume storage. Revoke it in **Apps** if exposed. Use host rate controls on `POST /v1/usage` if needed. Scope them for peak traffic from your servers.
 
 OpenGateway accepts only the [report fields](integrating.md) and checks for common credential patterns. These checks cannot tell whether an identifier contains private information. Generate random request IDs and keep app, provider, model and feature labels free of user content.

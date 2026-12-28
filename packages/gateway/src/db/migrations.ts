@@ -191,4 +191,12 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `ALTER TABLE call_logs ADD COLUMN token_missing INTEGER NOT NULL DEFAULT 0`,
     ],
   },
+  {
+    id: '0013_retry_reporting_key',
+    statements: [
+      `ALTER TABLE report_keys ADD COLUMN revoked_at INTEGER`,
+      `ALTER TABLE report_keys ADD COLUMN issuance_hash TEXT`,
+      `CREATE UNIQUE INDEX report_keys_issuance ON report_keys (issuance_hash)`,
+    ],
+  },
 ]

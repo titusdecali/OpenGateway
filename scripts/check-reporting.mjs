@@ -1,0 +1,90 @@
+// Browser regressions on the disposable installation created by screens.mjs.
+// Only synthetic usage goes to the loopback server. Never print the issued key.
+import assert from 'node:assert/strict'
+
+export async function checkReporting(page, base) {
+  assert.equal(new URL(base).hostname, 'localhost')
+  const buttons = name => page.getByRole('button', { name, exact: true })
+  const list = async () => (await (await page.request.get(base + '/admin/api/report-keys')).json()).items
+  const keys = async () => (await list()).filter(row => row.app === 'resilience')
+  await page.goto(base + '/admin/apps')
+  await page.route('**/admin/api/report-keys', async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    // Simulate losing the reply after the database has committed the new key.
+    const committed = await route.fetch()
+    assert.equal(committed.status(), 201)
+    await route.abort()
+  })
+  await page.getByLabel('App name').fill('resilience')
+  await buttons('Create reporting key').click()
+  await buttons('Retry request').waitFor()
+  assert.equal((await keys()).length, 1)
+  await page.unroute('**/admin/api/report-keys')
+  await page.reload()
+  const retried = page.waitForResponse(r => r.url().endsWith('/report-keys') && r.request().method() === 'POST')
+  await buttons('Retry request').click()
+  const response = await retried
+  assert.equal(response.status(), 200)
+  const { key } = await response.json()
+  assert.equal((await keys()).length, 1)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }))
+  await buttons('Copy setup prompt').click()
+  const fallback = page.locator('textarea:visible').first()
+  await fallback.waitFor()
+  assert.ok((await fallback.inputValue()).includes('resilience'))
+  await buttons('I saved the key').click()
+  await page.reload()
+  const row = page.locator('article').filter({ hasText: 'resilience' })
+  await row.getByText('Setup prompt', { exact: true }).click()
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }))
+  await buttons('Copy setup prompt').click()
+  const manual = page.locator('textarea:visible, pre:visible').first()
+  await manual.waitFor()
+  const prompt = await manual.evaluate(el => el.value ?? el.textContent)
+  assert.ok(prompt.includes('resilience') && prompt.includes(base) && !prompt.includes(key))
+
+  const submit = async event => page.request.post(base + '/v1/usage', {
+    headers: { authorization: 'Bearer ' + key },
+    data: { feature: 'draft.check', provider: 'zenmux', model: 'openai/gpt-4.1',
+      latency_ms: 555, status: 'ok', request_id: 'missing-cost', ...event },
+  })
+  assert.equal((await submit({})).status(), 201)
+  assert.equal((await submit({})).status(), 200)
+  await buttons('Refresh').click()
+  await row.getByText('ZenMux', { exact: true }).first().waitFor()
+  await row.getByText('View calls').click()
+  await page.locator('.gw-table .provider:visible').first().waitFor()
+  assert.match(await page.locator('.gw-table').innerText(), /Unknown cost/i)
+  await page.goto(base + '/admin/overview?namespace=resilience')
+  await page.locator('.breakdown button.line').first().click()
+  const chart = page.locator('.chart-card')
+  assert.match(await chart.innerText(), /Showing calls because no prices were recorded/)
+  assert.ok(!(await chart.innerText()).includes('$0.00'))
+  await buttons('By feature').click()
+  assert.ok(!(await chart.innerText()).includes('$0.00'))
+  const detail = await page.locator('.breakdown .detail').innerText()
+  assert.ok(!detail.includes('$0.00'), 'Unknown charges must not show as zero')
+  assert.equal((await submit({ request_id: 'priced-event', cost_usd: 0.052 })).status(), 201)
+  await page.reload()
+  await page.locator('.breakdown button.line').first().waitFor()
+  assert.match(await page.locator('.headline').innerText(), /Calls with prices: 1 of 2/)
+  const totals = await (await page.request.get(base + '/admin/api/overview?namespace=resilience')).json()
+  assert.equal(totals.totals.calls, 2)
+  assert.equal(totals.totals.unknown, 1)
+  assert.equal(totals.totals.spend, 0.052)
+  await page.goto(base + '/admin/overview')
+  for (const [filter, value] of [['reporting_app', 'resilience'], ['provider', 'zenmux']]) {
+    const ranking = page.locator('.rank a[href*="' + filter + '=' + value + '"]').first()
+    const request = page.waitForResponse(r => r.url().includes('/api/logs?') && new URL(r.url()).searchParams.get(filter) === value)
+    await ranking.click()
+    const { rows } = await (await request).json()
+    assert.ok(rows.length && rows.every(r => filter === 'provider' ? r.provider === value : r.namespace === 'resilience.draft.check'))
+    await page.goBack()
+  }
+  await page.goto(base + '/admin/apps')
+  await row.getByText('Revoke', { exact: true }).click()
+  await row.getByText('Confirm revoke').click()
+  await row.waitFor({ state: 'detached' })
+  assert.equal((await submit({})).status(), 401)
+  console.log('Reporting browser checks passed')
+}

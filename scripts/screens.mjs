@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { webcrypto } from 'node:crypto'
+import { checkReporting } from './check-reporting.mjs'
 import { passwordHash } from './setup-admin.mjs'
 import { chromium } from 'playwright'
 
@@ -185,6 +186,7 @@ if (ONLY === 'all' || ONLY === 'setup') {
   await page.getByRole('button', { name: 'Revoke', exact: true }).first().click()
   await page.getByRole('button', { name: 'Confirm revoke' }).click()
   await page.getByText('View calls').nth(1).waitFor({ state: 'detached' })
+  await checkReporting(page, BASE)
   await ctx.close()
   await stop(gw)
 }

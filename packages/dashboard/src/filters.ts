@@ -21,6 +21,7 @@ export interface Filters {
   range: Preset | 'custom'
   from?: number
   to?: number
+  reportingApp?: string
   namespace?: string
   namespaceExact?: string
   actor?: string
@@ -38,7 +39,7 @@ export const DEFAULT_PRESET: Preset = '30d'
 
 /** The text fields, with their query names. */
 const TEXT_FIELDS = [
-  ['namespace', 'namespace'], ['namespaceExact', 'namespace_exact'], ['actor', 'actor'], ['owner', 'owner'],
+  ['reportingApp', 'reporting_app'], ['namespace', 'namespace'], ['namespaceExact', 'namespace_exact'], ['actor', 'actor'], ['owner', 'owner'],
   ['provider', 'provider'], ['model', 'model'], ['tier', 'tier'], ['status', 'status'], ['q', 'q'],
 ] as const
 

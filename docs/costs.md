@@ -13,6 +13,8 @@ In **Overview**, select a date range. Under **Spend by feature, provider and mod
 
 **A zero subtotal doesn’t prove the calls were free.** A provider may explicitly report a zero charge. A feature may also have only estimates, only actual costs or no prices at all. For instance, if two attempts report $0.03 and $0.02 and a third has no price, the dashboard can account for $0.05. The third charge remains unknown.
 
+When the dashboard has no prices for the selected calls, the chart shows call counts. With partial pricing, it plots known spend and leaves gaps for periods with unpriced calls only. Check **Calls with prices** before comparing totals. An estimate counts as a price. This measure cannot detect an event that never arrived.
+
 ## Check an individual request
 
 Choose **View these calls** to keep the same feature, provider, model and time window. Open a row to inspect status, tokens and cost. One interaction can trigger several attempts, including a fallback to another service. App-cache hits with no provider request should produce no report.

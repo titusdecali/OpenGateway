@@ -73,3 +73,31 @@ it('shows unknown and incomplete costs in rankings instead of presenting missing
   expect(w.text()).not.toContain('$0.00')
   w.unmount()
 })
+
+it('does not present a missing charge as zero or a partial subtotal as a spend share', async () => {
+  const row = { namespace: 'studio.reply', model: 'google/gemini', provider: 'zenmux', spend: 0, reported: 0, estimated: 0, reportedCalls: 0, estimatedCalls: 0, unknown: 1, calls: 1, input: 40, output: 15, cached: 10 }
+  vi.stubGlobal('fetch', async () => Response.json({ rows: [row, { ...row, model: 'free-model', unknown: 0, reportedCalls: 1 }], more: false }))
+  const w = mount(SpendBreakdown, { props: { query: {}, total: 10, incomplete: true }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  const entries = w.findAll('.entry')
+  await entries[0]!.get('button').trigger('click')
+  expect(entries[0]!.text()).not.toContain('$0.00')
+  expect(entries[0]!.text()).toContain('Calls with prices: 0 of 1')
+  await entries[1]!.get('button').trigger('click')
+  expect(entries[1]!.text()).toContain('$0.00')
+  expect(entries[1]!.text()).not.toContain('%')
+  w.unmount()
+})
+
+it('offers direct links for app and provider rankings without dropping other filters', async () => {
+  const { createMemoryHistory, createRouter } = await import('vue-router')
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/logs', component: { template: '<p />' } }] })
+  await router.push('/logs')
+  const w = mount(RankList, {
+    props: { title: 'Reporting apps', by: 'spend', link: (key: string) => ({ path: '/logs', query: { reporting_app: key, provider: 'zenmux' } }),
+      rows: [{ key: 'support', label: 'support', calls: 2, spend: .05 }] },
+    global: { plugins: [router] },
+  })
+  expect(w.get('a.item').attributes('href')).toBe('/logs?reporting_app=support&provider=zenmux')
+  w.unmount()
+})

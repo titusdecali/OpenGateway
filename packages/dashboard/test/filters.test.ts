@@ -88,3 +88,11 @@ describe('the Logs total', () => {
     expect(matchedCalls(o, 'gateway.rules')).toBe(4736 + 43)
   })
 })
+
+it('preserves the reporting app scope on filtering and export', () => {
+  const query = { reporting_app: 'support', provider: 'zenmux', namespace_exact: 'support.chat.reply' }
+  const f = fromQuery(query)
+  expect(toQuery(f)).toEqual(query)
+  expect(apiQuery(f, NOW)).toMatchObject(query)
+  expect(csvHref(f, NOW)).toContain('reporting_app=support')
+})

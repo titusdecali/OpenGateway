@@ -148,7 +148,7 @@ export interface DB {
   gateway_tokens: TokenRow
   catalog_models: CatalogModelRow
   request_ids: RequestIdRow
-  report_keys: { id: string; app: string; digest: string; owner: string; created_at: number }
+  report_keys: { issuance_hash: string | null; revoked_at: number | null; id: string; app: string; digest: string; owner: string; created_at: number }
   call_logs: CallLogRow & { report_hash: string | null }
   tier_settings: TierSettingRow
   settings: SettingRow

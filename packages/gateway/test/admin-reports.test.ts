@@ -15,7 +15,7 @@ const setup = async () => {
   const c = await signedIn(ctx.deps)
   const now = ctx.deps.now()
   let n = 0
-  const add = async (over: Partial<CallLogRow> = {}) => {
+  const add = async (over: Partial<CallLogRow> & { report_hash?: string } = {}) => {
     n += 1
     const row: CallLogRow = {
       id: `log${String(n).padStart(4, '0')}`, time: now - HOUR, latency_ms: 100, status: 'ok',
@@ -148,7 +148,7 @@ test('overview: totals, hour buckets, other group, top lists', async () => {
   await add({ namespace: 'ns0', time: t0 - HOUR + 5, cost_usd: 0.5, status: 'failed', attempt_count: 2, actor_id: 'u2' })
   await add({ namespace: 'ns0', time: t0 + 2000, cost_usd: 0, status: 'rejected', provider: null, model: null, actor_id: null })
   const body = await (await c.get(`/overview?from=${t0 - 2 * HOUR}&to=${t0 + HOUR}`)).json() as any
-  expect(body.totals).toEqual({ reported: 0, estimated: 55.5, unknown: 0, spend: 55.5, calls: 11, errors: 2, fallbacks: 1, rejected: 1, spendWithoutRuleChecks: 55.5 })
+  expect(body.totals).toEqual({ reportedCalls: 0, estimatedCalls: 11, reported: 0, estimated: 55.5, unknown: 0, spend: 55.5, calls: 11, errors: 2, fallbacks: 1, rejected: 1, spendWithoutRuleChecks: 55.5 })
   const hour = (n: number) => t0 + n * HOUR
   const s = (bucket: number, namespace: string) => body.series.find((x: any) => x.bucket === bucket && x.namespace === namespace)
   expect(s(hour(0), 'ns0')).toEqual({ bucket: hour(0), namespace: 'ns0', spend: 10, calls: 1 })
@@ -187,7 +187,7 @@ test('overview: day buckets for spans over 2 days', async () => {
 test('overview: empty database gives zeros', async () => {
   const { c } = await setup()
   const body = await (await c.get('/overview')).json() as any
-  expect(body.totals).toEqual({ reported: 0, estimated: 0, unknown: 0, spend: 0, calls: 0, errors: 0, fallbacks: 0, rejected: 0, spendWithoutRuleChecks: 0 })
+  expect(body.totals).toEqual({ reportedCalls: 0, estimatedCalls: 0, reported: 0, estimated: 0, unknown: 0, spend: 0, calls: 0, errors: 0, fallbacks: 0, rejected: 0, spendWithoutRuleChecks: 0 })
   expect(body.series).toEqual([])
   expect(body.agentsByOwner).toEqual([])
   expect(body.ruleChecks).toEqual({ spend: 0, calls: 0 })
@@ -217,6 +217,22 @@ test('overview: agentsByOwner counts rule checks and skips rejected calls', asyn
   await add({ actor_type: 'agent', actor_id: 'agentA', owner_id: 'u1', cost_usd: 0.25, namespace: 'gateway.rules' })
   const body = await (await c.get('/overview')).json() as any
   expect(body.agentsByOwner).toEqual([{ owner: 'u1', email: 'ada@example.com', spend: 2.25, calls: 2, agents: 1, ownCalls: 0, ownSpend: 0 }])
+})
+
+test('reporting app drilldown excludes routed calls, preserves provider filters and distinguishes free usage from unavailable prices', async () => {
+  const { add, c, ids } = await setup()
+  await add({ actor_id: 'studio', cost_usd: 99 })
+  await add({ actor_id: 'admin', report_hash: 'elsewhere' })
+  const one = await add({ actor_id: 'studio', report_hash: 'one', cost_usd: 0, cost_source: null })
+  const two = await add({ actor_id: 'studio', report_hash: 'two', cost_usd: 0, cost_source: 'provider_reported' })
+  await add({ actor_id: 'studio', report_hash: 'other', provider: 'zenmux' })
+  const filter = '?reporting_app=studio&provider=openrouter'
+  expect(await ids('/logs' + filter)).toEqual([one.id, two.id])
+  const overview = await (await c.get('/overview' + filter)).json() as any
+  expect(overview.totals).toMatchObject({ calls: 2, reportedCalls: 1, estimatedCalls: 0, unknown: 1, spend: 0 })
+  expect(overview.series).toMatchObject([{ unknown: 1, calls: 2 }])
+  const spend = await (await c.get('/spend' + filter)).json() as any
+  expect(spend.rows).toMatchObject([{ reportedCalls: 1, estimatedCalls: 0, unknown: 1 }])
 })
 
 test('overview keeps provider spend separate for the same model and counts missing prices', async () => {

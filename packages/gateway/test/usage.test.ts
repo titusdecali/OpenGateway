@@ -12,7 +12,7 @@ const event = {
 }
 
 async function setup() {
-  const { deps } = await makeDeps()
+  const { deps, advance } = await makeDeps()
   const { token } = await seed(deps)
   const admin = await signedIn(deps)
   const issue = async (app = 'support') => (await admin.post('/report-keys', { app })).json() as Promise<{ key: string; id: string }>
@@ -21,7 +21,7 @@ async function setup() {
   const send = (body: unknown, credential = key, url = '/v1/usage') => app.request(url, {
     method: 'POST', headers: { authorization: 'Bearer ' + credential, 'content-type': 'application/json' }, body: JSON.stringify(body),
   })
-  return { deps, admin, key, id, issue, token, send }
+  return { deps, advance, admin, key, id, issue, token, send }
 }
 
 test('reports are scoped by app, deduped across rotation, visible to alerts and excluded from caps', async () => {
@@ -92,4 +92,37 @@ test('absent usage stays distinct from a measured zero in logs and CSV', async (
   expect(rows[0]).toMatchObject({ token_missing: 6, input_tokens: 0, cost_source: null })
   expect(await (await admin.get('/logs/' + rows[0]!.id)).json()).not.toHaveProperty('report_hash')
   expect(await (await admin.get('/logs.csv')).text()).toContain(',0,,,,')
+})
+
+test('concurrent issuance and a lost response can be retried without creating a second key', async () => {
+  const { admin, send, deps } = await setup()
+  const request = { app: 'studio', issuance_id: crypto.randomUUID() }
+  const create = () => admin.post('/report-keys', request)
+  const responses = await Promise.all([create(), create()])
+  expect(responses.map(r => r.status).sort()).toEqual([200, 201])
+  const result = await responses[0]!.json() as {key:string;id:string}
+  expect(await responses[1]!.json()).toEqual(result)
+  expect((await admin.post('/report-keys', { ...request, app: 'elsewhere' })).status).toBe(409)
+  const anotherSession = await signedIn(deps)
+  expect((await anotherSession.post('/report-keys', request)).status).toBe(409)
+  expect((await send(event, result.key)).status).toBe(201)
+  const listing = await (await admin.get('/report-keys')).text()
+  expect(listing).not.toContain(result.key)
+  expect(listing).not.toContain(request.issuance_id)
+  expect(JSON.parse(listing).items.filter((item:{app:string}) => item.app==='studio')).toMatchObject([
+    { latest: { provider: 'zenmux', model: event.model, namespace: 'studio.chat.reply', cost_usd: 0.015 } },
+  ])
+  await admin.del('/report-keys/' + result.id)
+  expect((await create()).status).toBe(409)
+  expect((await send(event, result.key)).status).toBe(401)
+  expect(await (await admin.get('/report-keys')).text()).not.toContain('studio')
+})
+
+test('access to an interrupted issuance expires without invalidating the issued reporting key', async () => {
+  const { admin, send, advance } = await setup()
+  const body = { app: 'editor', issuance_id: crypto.randomUUID() }
+  const { key } = await (await admin.post('/report-keys', body)).json() as { key: string }
+  advance(600_000)
+  expect((await admin.post('/report-keys', body)).status).toBe(409)
+  expect((await send(event, key)).status).toBe(201)
 })

@@ -36,6 +36,8 @@ Prefer to set it up yourself? [Install the dashboard](#set-it-up-for-your-compan
 
 [![Apps page for creating and managing reporting keys](docs/screenshots/apps.jpg)](docs/screenshots/apps.jpg)
 
+After the first report, **Apps** shows the feature, provider, model and cost. Use **Setup prompt** beside the app to reopen the instructions without creating a new key.
+
 **No need to register each feature or model.** The reporting key supplies the app name. Give each operation a stable name and report the provider your app actually contacted, separately from the model it returned.
 
 | Feature sent by the app | Appears in OpenGateway as | Provider | Model |
@@ -66,7 +68,7 @@ Add this line to your app’s `AGENTS.md` or equivalent project instructions.
 
 ## Where did the money go?
 
-In **Overview → Spend by feature, provider and model**, expand a feature, compare providers and models, then select **View these calls**. [Understand costs and missing usage](docs/costs.md).
+In **Overview**, check how many calls have prices before relying on the total. Select an app or provider in the rankings to see its calls. Under **Spend by feature, provider and model**, expand a feature, compare providers and models, then select **View these calls**. [Understand costs and missing usage](docs/costs.md).
 
 - **Reported spend** depends on the usage your app sends. Supply actual USD charges when available. Estimates can use app pricing or matching prices in your installation. Missing prices can leave costs unknown. Check your provider for remaining credits and final charges.
 - **Alerts** can warn you after usage arrives. Reporting cannot block the next call. Use your provider’s spending controls for direct requests.

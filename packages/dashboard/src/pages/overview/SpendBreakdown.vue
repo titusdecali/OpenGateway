@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { api } from '../../api'
 import GwProvider from '../../components/GwProvider.vue'
-import { count, money } from '../../format'
+import { spendMissing } from '../../compare'
+import { callMoney, count, money } from '../../format'
 import { t } from '../../i18n'
 import { appLabel, RULES_NAMESPACE } from '../../reports'
 
@@ -13,6 +14,8 @@ interface Line {
   spend: number
   reported: number
   estimated: number
+  reportedCalls: number
+  estimatedCalls: number
   unknown: number
   calls: number
   input: number
@@ -22,7 +25,7 @@ interface Line {
   missingOutput: number
   missingCached: number
 }
-const props = defineProps<{ query: Record<string, string>; total: number }>()
+const props = defineProps<{ query: Record<string, string>; total: number; incomplete?: boolean }>()
 const rows = ref<Line[]>([])
 const incompleteTokens = computed(() => rows.value.some(r => r.missingInput || r.missingOutput || r.missingCached))
 function tokenTotal(n: number, missing: number, calls: number) {
@@ -36,7 +39,6 @@ const offset = ref(0)
 const expanded = ref('')
 let generation = 0
 const key = (r: Line) => JSON.stringify([r.namespace, r.provider, r.model])
-const precise = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 10 })
 const period = computed(() => JSON.stringify(props.query))
 async function load(start: number) {
   const id = ++generation
@@ -81,19 +83,19 @@ function link(r: Line) {
           <span class="num metric"><small>{{ t('Calls') }}</small>{{ count(r.calls) }}</span>
           <span class="num metric"><small>{{ t('Input tokens') }}</small>{{ tokenTotal(r.input, r.missingInput, r.calls) }}</span>
           <span class="num metric"><small>{{ t('Output tokens') }}</small>{{ tokenTotal(r.output, r.missingOutput, r.calls) }}</span>
-          <span class="num amount">{{ r.unknown && r.unknown === r.calls && r.spend === 0 ? '—' : money(r.spend) }}<small v-if="r.unknown">{{ t('Incomplete') }}</small>
-            <small v-else-if="total > 0">{{ (100 * r.spend / total).toFixed(1) }}%</small></span>
+          <span class="num amount">{{ spendMissing(r) ? '—' : money(r.spend) }}<small v-if="r.unknown">{{ t('Incomplete') }}</small>
+            <small v-else-if="!incomplete && total > 0">{{ (100 * r.spend / total).toFixed(1) }}%</small></span>
           <span class="toggle" aria-hidden="true">{{ expanded === key(r) ? '−' : '+' }}</span>
         </button>
         <div v-if="expanded === key(r)" class="detail">
           <dl>
-            <div><dt>{{ t('Recorded spend') }}</dt><dd>{{ r.unknown && r.unknown === r.calls && r.spend === 0 ? '—' : precise.format(r.spend) }}</dd></div>
-            <div><dt>{{ t('Reported cost') }}</dt><dd>{{ precise.format(r.reported) }}</dd></div>
-            <div><dt>{{ t('Estimated cost') }}</dt><dd>{{ precise.format(r.estimated) }}</dd></div>
-            <div><dt>{{ t('Average per call') }}</dt><dd>{{ r.unknown || !r.calls ? '—' : money(r.spend / r.calls) }}</dd></div>
+            <div><dt>{{ t('Recorded spend') }}</dt><dd>{{ spendMissing(r) ? '—' : callMoney(r.spend) }}</dd></div>
+            <div><dt>{{ t('Reported cost') }}</dt><dd>{{ r.reportedCalls ? callMoney(r.reported) : '—' }}</dd></div>
+            <div><dt>{{ t('Estimated cost') }}</dt><dd>{{ r.estimatedCalls || r.estimated ? callMoney(r.estimated) : '—' }}</dd></div>
+            <div><dt>{{ t('Average per call') }}</dt><dd>{{ r.unknown || !r.calls ? '—' : callMoney(r.spend / r.calls) }}</dd></div>
             <div><dt>{{ t('Cached input tokens') }}</dt><dd>{{ tokenTotal(r.cached, r.missingCached, r.calls) }}</dd></div>
           </dl>
-          <p v-if="r.unknown">{{ t('Cost unavailable for {n} calls. Actual charges may be higher.', { n: count(r.unknown) }) }}</p>
+          <p v-if="r.unknown">{{ t('Calls with prices: {priced} of {calls}', { priced: count(r.calls - r.unknown), calls: count(r.calls) }) }}</p>
           <RouterLink v-if="r.namespace && r.model && r.provider" class="card-link" :to="link(r)">{{ t('View these calls') }}</RouterLink>
         </div>
       </div>

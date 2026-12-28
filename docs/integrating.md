@@ -17,6 +17,10 @@ Store these settings in the app’s **server** environment. Keep secrets out of 
 
 A reporting key can submit records for one app. It cannot read data or make model calls. To rotate, create another key for the same app, switch the server secret, confirm a new report and choose **Revoke** on the old key in **Apps**. Disabling the owner also disables their keys.
 
+**If the connection drops while creating a key**, choose **Retry request** in the same tab within 10 minutes, using the same sign-in session. OpenGateway returns the same key. After that window or a new sign-in, check the key list and revoke any unused key before creating another.
+
+**Need the instructions again?** In **Apps**, choose **Setup prompt** beside the app. The prompt contains no key. You can select the text by hand if the browser blocks clipboard access.
+
 ## 2. Add a background report
 
 Instrument the shared server-side AI client. Pass the feature name from each caller. Include jobs, streams and fallbacks. Avoid duplicate hooks at both the caller and client level. OpenGateway already counts [requests routed through it](routing.md).

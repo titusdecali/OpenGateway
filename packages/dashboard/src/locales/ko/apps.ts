@@ -1,5 +1,18 @@
 // Reporting keys, app setup and optional routing.
 export default {
+  'The request was rejected. Check the app name and try again.': '요청이 거부되었습니다. 앱 이름을 확인한 후 다시 시도하세요.',
+  'This key can no longer be recovered. Check the list and revoke any unused key before creating a replacement.': '이 키는 더 이상 복구할 수 없습니다. 목록에서 사용하지 않는 키를 폐기한 후 새 키를 만드세요.',
+  'Open the dashboard over HTTPS to create a reporting key.': '사용량 보고 키를 만들려면 HTTPS로 대시보드를 여세요.',
+  'Reporting key for {app}': '{app} 사용량 보고 키',
+  'Requesting the key…': '키 요청 중…',
+  'The request was interrupted. Retry within 10 minutes in this sign-in session to recover the same key. If you stop, check the list and revoke any unused key.': '요청이 중단되었습니다. 로그인 상태를 유지하고 10분 이내에 다시 시도하면 같은 키를 복구할 수 있습니다. 중단하려면 목록에서 사용하지 않는 키를 확인하고 폐기하세요.',
+  'Retry request': '요청 재시도',
+  'Stop retrying': '재시도 중단',
+  'View prompt': '프롬프트 보기',
+  'Setup prompt for {app}': '{app} 설정 프롬프트',
+  'Setup prompt': '설정 프롬프트',
+  'Cancelled': '취소됨',
+  'This prompt contains no key. Paste it into your coding agent in the app’s project.': '이 프롬프트에는 키가 없습니다. 앱 프로젝트의 코딩 에이전트에 붙여넣으세요.',
   'Reporting apps': '사용량을 보고하는 앱',
   'Could not check reporting keys. Refresh to try again.': '사용량 보고 키를 확인하지 못했습니다. 새로고침해 다시 시도하세요.',
   'Use letters a–z and numbers, optionally joined by hyphens. The name gateway is reserved.': '영문 소문자와 숫자를 사용하세요. 단어 사이에 하이픈을 넣어도 됩니다. gateway는 예약된 이름입니다.',

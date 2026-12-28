@@ -1,12 +1,72 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { t } from '../i18n'
-import { api } from '../api'
+import { api, ApiError } from '../api'
+import { callMoney } from '../format'
+import { session } from '../session'
+import { onShow } from '../use-load'
+import GwProvider from '../components/GwProvider.vue'
 import GwButton from '../components/GwButton.vue'
 import GwCopy from '../components/GwCopy.vue'
 import GwShell from '../components/GwShell.vue'
 
-interface KeyInfo { id: string; app: string; created_at: number; last_report: number | null; disabled_at: number | null }
+interface Latest {
+  namespace: string; provider: string; model: string; time: number
+  status: 'ok' | 'failed' | 'aborted'; cost_usd: number; cost_source: 'provider_reported' | 'computed' | null
+}
+interface KeyInfo { id: string; app: string; created_at: number; latest: Latest | null; disabled_at: number | null }
+interface Issuance { app: string; issuance_id: string }
+const user = session.state?.user?.id
+const storageKey = user ? 'og:pending-report-key:' + user : null
+const pending = ref<Issuance | null>(null)
+const openPrompt = ref('')
+const listError = ref(false)
+let active = true
+
+function validApp(app: string) {
+  return app.length <= 48 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(app) && app !== 'gateway'
+}
+
+// Keep only an interrupted operation's ID and app in this tab. No key is persisted.
+function savePending(value: Issuance | null) {
+  pending.value = value
+  if (!storageKey) return
+  try {
+    if (value) sessionStorage.setItem(storageKey, JSON.stringify(value))
+    else sessionStorage.removeItem(storageKey)
+  } catch { /* Storage blocked. Retry in memory while this page stays open. */ }
+}
+
+function restorePending() {
+  if (!storageKey) return
+  try {
+    const value = JSON.parse(sessionStorage.getItem(storageKey) || 'null')
+    if (typeof value?.app === 'string' && validApp(value.app) &&
+        typeof value.issuance_id === 'string' && /^[0-9a-f-]{36}$/.test(value.issuance_id)) {
+      pending.value = { app: value.app, issuance_id: value.issuance_id }
+    }
+  } catch { /* A malformed or inaccessible entry is never replayed. */ }
+}
+
+function abandon() {
+  savePending(null)
+  error.value = ''
+  void refresh()
+}
+
+async function showPrompt(id: string) {
+  openPrompt.value = id
+  await nextTick()
+  const field = document.getElementById('prompt-' + id) as HTMLTextAreaElement | null
+  field?.focus()
+  field?.select()
+}
+
+function amount(row: Latest) {
+  if (!row.cost_source) return t('Unknown cost')
+  return t(row.cost_source === 'computed' ? '{cost} (estimated)' : '{cost} (reported by app)', { cost: callMoney(row.cost_usd) })
+}
+
 const keys = ref<KeyInfo[]>([])
 const created = ref<{ id: string; app: string; key: string } | null>(null)
 const name = ref('')
@@ -17,33 +77,56 @@ const reveal = ref(false)
 const confirm = ref('')
 const origin = location.origin
 const repo = 'https://github.com/titusdecali/OpenGateway/blob/main/'
-const prompt = computed(() => `Connect this app to my OpenGateway at ${origin} using the reporting skill at ${repo}skills/opengateway-reporting/SKILL.md and the integration guide at ${repo}docs/integrating.md. Use the existing server secrets OPENGATEWAY_URL and OPENGATEWAY_REPORT_KEY for ${created.value?.app}. Never print secrets or ask for them in chat. Preserve direct provider calls and streaming. Use a shared background helper for each provider attempt, with stable feature names, the actual provider and model, usage, USD cost when known, timing and outcome. Exclude prompts, responses and personal data. Retry delivery with the same request ID. Test duplicates, failures and streaming without real charges. Show me how to verify the first report in Calls and keep future AI calls covered.`)
+const promptFor = (app: string) => `Connect this app to my OpenGateway at ${origin} using the reporting skill at ${repo}skills/opengateway-reporting/SKILL.md and the integration guide at ${repo}docs/integrating.md. Install the skill in this project and add a reminder to the project agent instructions. Use the existing server secrets OPENGATEWAY_URL and OPENGATEWAY_REPORT_KEY for ${app}. Never print secrets or ask for them in chat. Preserve direct provider calls and streaming. Use a shared background helper for each provider attempt, with stable feature names, the actual provider and model, usage, USD cost when known, timing and outcome. Exclude prompts, responses and personal data. Retry delivery with the same request ID. Test duplicates, failures and streaming without real charges. Show me how to verify the first report in Calls and keep future AI calls covered.`
 const date = (time: number) => new Date(Number(time)).toLocaleString()
 let timer: ReturnType<typeof setInterval> | undefined
 let sequence = 0
+let lastCheck = 0
 async function refresh() {
+  lastCheck = Date.now()
   const current = ++sequence
   try {
     const result = await api<{ items: KeyInfo[] }>('/report-keys')
-    if (current === sequence) keys.value = result.items
+    if (current === sequence) {
+      keys.value = result.items
+      listError.value = false
+    }
   } catch {
-    if (current === sequence) error.value = 'Could not check reporting keys. Refresh to try again.'
+    if (current === sequence) listError.value = true
   }
 }
 async function create() {
   if (busy.value) return
   error.value = ''
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.value) || slug.value === 'gateway') {
+  if (!pending.value && !validApp(slug.value)) {
     error.value = 'Use letters a–z and numbers, optionally joined by hyphens. The name gateway is reserved.'
     return
   }
   busy.value = true
   try {
-    created.value = await api('/report-keys', { method: 'POST', body: { app: slug.value } })
+    if (!pending.value) savePending({ app: slug.value, issuance_id: crypto.randomUUID() })
+    const issued = await api<{ id: string; app: string; key: string }>('/report-keys', { method: 'POST', body: pending.value })
+    if (!active) return
+    created.value = issued
+    savePending(null)
     reveal.value = false
+    openPrompt.value = ''
     name.value = ''
     await refresh()
-  } catch { error.value = 'Could not create a reporting key. Check your connection and try again.' }
+  } catch (e) {
+    if (!active) return
+    if (e instanceof ApiError && e.status === 400) {
+      name.value = pending.value?.app ?? name.value
+      savePending(null)
+      error.value = 'The request was rejected. Check the app name and try again.'
+    } else if (e instanceof ApiError && e.status === 409) {
+      savePending(null)
+      error.value = 'This key can no longer be recovered. Check the list and revoke any unused key before creating a replacement.'
+      await refresh()
+    } else if (!pending.value) {
+      error.value = 'Open the dashboard over HTTPS to create a reporting key.'
+    }
+  }
   finally { busy.value = false }
 }
 async function revoke(id: string) {
@@ -57,13 +140,14 @@ async function revoke(id: string) {
   } catch { error.value = 'Could not revoke the key. Refresh and check its status.' }
   finally { busy.value = false }
 }
+onShow(refresh)
 onMounted(() => {
-  void refresh()
+  restorePending()
   timer = setInterval(() => {
-    if (!document.hidden && keys.value.some(k => !k.last_report && !k.disabled_at)) void refresh()
+    if (!document.hidden && Date.now() - lastCheck > 1000 && keys.value.some(k => !k.latest && !k.disabled_at)) void refresh()
   }, 10000)
 })
-onUnmounted(() => clearInterval(timer))
+onUnmounted(() => { active = false; clearInterval(timer) })
 </script>
 
 <template>
@@ -73,7 +157,18 @@ onUnmounted(() => clearInterval(timer))
         <h1 class="page-title">{{ t('Apps') }}</h1>
         <p>{{ t('Your app calls AI providers directly. OpenGateway tracks usage without receiving provider keys, prompts or replies.') }}</p>
       </header>
-      <section v-if="!created" class="panel">
+      <section v-if="pending" class="panel" role="status">
+        <h2>{{ t('Reporting key for {app}', { app: pending.app }) }}</h2>
+        <p v-if="busy">{{ t('Requesting the key…') }}</p>
+        <template v-else>
+          <p>{{ t('The request was interrupted. Retry within 10 minutes in this sign-in session to recover the same key. If you stop, check the list and revoke any unused key.') }}</p>
+          <div class="actions">
+            <GwButton variant="primary" @click="create">{{ t('Retry request') }}</GwButton>
+            <GwButton variant="ghost" @click="abandon">{{ t('Stop retrying') }}</GwButton>
+          </div>
+        </template>
+      </section>
+      <section v-else-if="!created" class="panel">
         <h2>{{ t('Connect an app') }}</h2>
         <form @submit.prevent="create">
           <label>{{ t('App name') }}
@@ -98,20 +193,28 @@ onUnmounted(() => clearInterval(timer))
         </div>
         <p>{{ t('Give this prompt to your coding agent in the app’s project. It contains no key. Then use an AI feature and check Calls.') }}</p>
         <div class="actions">
-          <GwCopy :text="prompt" label="Copy setup prompt" />
+          <GwCopy :text="promptFor(created.app)" label="Copy setup prompt" @failed="showPrompt(created.id)" />
+          <button class="btn ghost" :aria-expanded="openPrompt === created.id" @click="openPrompt === created.id ? openPrompt = '' : showPrompt(created.id)">{{ t('View prompt') }}</button>
           <a :href="repo + 'docs/integrating.md'" target="_blank" rel="noreferrer">{{ t('Manual guide') }} ↗</a>
-          <GwButton @click="created = null">{{ t('I saved the key') }}</GwButton>
+          <GwButton @click="created = null; openPrompt = ''">{{ t('I saved the key') }}</GwButton>
         </div>
+        <textarea v-if="openPrompt === created.id" :id="'prompt-' + created.id" class="input" readonly :aria-label="t('Setup prompt for {app}', { app: created.app })" :value="promptFor(created.app)" />
       </section>
+      <p v-if="listError" role="alert">{{ t('Could not check reporting keys. Refresh to try again.') }} <button class="btn ghost" @click="refresh()">{{ t('Refresh') }}</button></p>
       <p v-if="error" role="alert">{{ t(error) }}</p>
       <section v-if="keys.length" class="panel">
-        <header><h2>{{ t('Reporting keys') }}</h2><button class="btn ghost" @click="error = ''; refresh()">{{ t('Refresh') }}</button></header>
+        <header><h2>{{ t('Reporting keys') }}</h2><button v-if="!listError" class="btn ghost" @click="refresh()">{{ t('Refresh') }}</button></header>
         <article v-for="k in keys" :key="k.id">
           <div>
             <strong>{{ k.app }}</strong> <small>· {{ k.id.slice(0, 8) }} · {{ t('Created {date}', { date: date(k.created_at) }) }}</small>
             <p v-if="k.disabled_at">{{ t('Disabled with its owner’s account') }}</p>
-            <p v-else-if="k.last_report">{{ t('Last report {date}', { date: date(k.last_report) }) }}</p>
-            <p v-else>{{ t('Waiting for the first report') }}</p>
+            <div v-else role="status">
+              <template v-if="k.latest">
+                <p>{{ t('Last report {date}', { date: date(k.latest.time) }) }} · {{ t(k.latest.status === 'ok' ? 'Success' : k.latest.status === 'failed' ? 'Failed' : 'Cancelled') }}</p>
+                <p><code>{{ k.latest.namespace }}</code> · <GwProvider :provider="k.latest.provider" /> · {{ k.latest.model }} · {{ amount(k.latest) }}</p>
+              </template>
+              <p v-else>{{ t('Waiting for the first report') }}</p>
+            </div>
           </div>
           <template v-if="confirm === k.id">
             <span>{{ t('Stop accepting reports for this key?') }}</span>
@@ -119,9 +222,15 @@ onUnmounted(() => clearInterval(timer))
             <GwButton variant="danger" :busy="busy" @click="revoke(k.id)">{{ t('Confirm revoke') }}</GwButton>
           </template>
           <template v-else>
-            <RouterLink v-if="k.last_report" :to="{ path: '/logs', query: { namespace: k.app } }">{{ t('View calls') }}</RouterLink>
-            <GwButton variant="ghost" @click="confirm = k.id">{{ t('Revoke') }}</GwButton>
+            <RouterLink v-if="k.latest" :to="{ path: '/logs', query: { reporting_app: k.app } }">{{ t('View calls') }}</RouterLink>
+            <button v-if="!k.disabled_at && !created" class="btn outline" :aria-expanded="openPrompt === k.id" :aria-label="t('Setup prompt for {app}', { app: k.app })" @click="openPrompt === k.id ? openPrompt = '' : showPrompt(k.id)">{{ t('Setup prompt') }}</button>
+            <GwButton variant="ghost" :disabled="busy" @click="confirm = k.id">{{ t('Revoke') }}</GwButton>
           </template>
+          <div v-if="!k.disabled_at && !created && openPrompt === k.id" class="manual">
+            <p>{{ t('This prompt contains no key. Paste it into your coding agent in the app’s project.') }}</p>
+            <textarea :id="'prompt-' + k.id" class="input" readonly :aria-label="t('Setup prompt for {app}', { app: k.app })" :value="promptFor(k.app)" />
+            <GwCopy :text="promptFor(k.app)" label="Copy setup prompt" @failed="showPrompt(k.id)" />
+          </div>
         </article>
       </section>
       <p>{{ t('Adding another AI feature? Reuse the app’s key and') }} <a :href="repo + 'skills/opengateway-reporting/SKILL.md'" target="_blank" rel="noreferrer">{{ t('reporting skill') }} ↗</a>. {{ t('New feature names appear automatically.') }}</p>
@@ -147,6 +256,9 @@ form { align-items: flex-end; margin: 18px 0 10px; }
 label, .secret > div, article > div { display: grid; gap: 5px; flex: 1 1 245px; min-width: 0; }
 article, .secret, details { padding: 14px 0; border-top: 1px solid var(--border); }
 article p { margin: 0; }
+article .manual { flex-basis: 100%; }
+.manual .btn { justify-self: start; }
+textarea.input { display: block; width: 100%; min-height: 11em; resize: vertical; line-height: 1.5; margin: 10px 0; padding: 12px; }
 .secret:first-of-type, .actions { margin-top: 16px; }
 .actions > :last-child { margin-left: auto; }
 [role=alert] { color: var(--negative); }

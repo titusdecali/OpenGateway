@@ -10,13 +10,13 @@ An admin can [connect a server](integrating.md) and revoke its reporting key und
 
 The Overview page answers "what did we spend, and where did it go?" for one date range.
 
-- **Totals.** Spend for the range, and calls with how many were blocked.
+- **Totals.** Compare the number of calls with prices against all calls in the selected period. A price can be reported or estimated. Missing prices make the spend total incomplete. A dash means the amount is unavailable.
 - **Vs previous.** Each total shows its change against the range of the same length just before it. Seven days are compared with the seven days before them. Turn it off with the **Vs previous** switch.
 - **Highlights.** Boxed cells name the largest changes, for example an error rate that went up, or one model that takes most of the spend. A cell appears only when there is something to say. Limits apply only to routed traffic.
 - **Usage over time.** A line of spend or calls per day (or per hour on a short range). A dashed line shows the previous range.
 - **By feature.** Compare a feature’s spending or call count over time with other features.
 - **Spend by feature, provider and model.** Each row groups one exact app, provider and model for the selected filters. Expand it for recorded USD, the amount supplied as an actual charge, the portion estimated from prices, and average cost per call. Cached input tokens are already included in input. **Incomplete** means at least one call has a partial or unknown cost. The total includes known amounts and the average is hidden. Estimates and missing charges can differ from the provider invoice. Choose **View these calls** to open the matching time window in Calls. Use **Next** for lower-spend combinations.
-- **Reporting apps.** See each app’s total across all its reported features and providers. Routed calls are excluded from this list.
+- **Reporting apps.** See each app’s total across all its reported features and providers. Select an app or provider in its ranking to open the matching calls. Routed calls are excluded from this list.
 - **Apps and features.** Select a row to highlight the feature in the chart. A dash means a token count was unavailable. A value prefixed with ≥ is a lower bound when some calls lack token counts.
 
 Filters are stored in the address, so a link to the page shows the same view.

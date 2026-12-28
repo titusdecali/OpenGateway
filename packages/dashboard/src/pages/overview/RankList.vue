@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import GwProviderIcon from '../../components/GwProviderIcon.vue'
 import { count, money, plural } from '../../format'
 import { t } from '../../i18n'
@@ -24,6 +25,7 @@ const props = withDefaults(defineProps<{
   titleHint?: string
   /** One short line under the list, for a row that needs explaining. */
   note?: string
+  link?: (key: string) => RouteLocationRaw
   rows: RankRow[]
   by: 'spend' | 'calls'
   loading?: boolean
@@ -90,17 +92,18 @@ function onToggle() {
     <ol v-else class="rows">
       <li v-for="r in shown" :key="r.key">
         <component
-          :is="selectable ? 'button' : 'div'"
+          :to="link?.(r.key)"
+          :is="link ? RouterLink : selectable ? 'button' : 'div'"
           :type="selectable ? 'button' : undefined"
           class="item"
           :class="{ chosen: selectable && r.key === selected }"
           :aria-pressed="selectable ? r.key === selected : undefined"
-          :title="selectable ? t('Highlight {name} in the chart by feature', { name: r.label }) : undefined"
+          :title="link ? t('View calls for {name}', { name: r.label }) : selectable ? t('Highlight {name} in the chart by feature', { name: r.label }) : undefined"
           @click="onRow(r)"
         >
           <span class="name">
             <span v-if="selectable" class="swatch" aria-hidden="true" :style="r.colour ? { background: r.colour } : undefined" />
-            <span class="label" :title="r.label"><GwProviderIcon v-if="icons" :name="r.key" class="lead-icon" />{{ r.label }}</span>
+            <span class="label" :title="r.label"><GwProviderIcon v-if="icons" :name="r.key" class="lead-icon" />{{ r.label }}<span v-if="link" aria-hidden="true"> →</span></span>
             <span v-if="r.sub" class="sub">{{ r.sub }}</span>
             <span class="meter" aria-hidden="true">
               <!-- .meter-thick/.meter-thin as divs: app.css gives them an explicit height, which a
@@ -134,7 +137,8 @@ function onToggle() {
 li + li .item { border-top: 1px solid var(--rule); }
 .item { display: flex; align-items: flex-start; gap: 16px; width: 100%; min-height: 52px; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 button.item { cursor: pointer; }
-button.item:hover .label { text-decoration: underline; text-underline-offset: 3px; }
+a.item { text-decoration: none; }
+a.item:hover .label, button.item:hover .label { text-decoration: underline; text-underline-offset: 3px; }
 .name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 6px; flex: 1; min-width: 0; }
 .label { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lead-icon { margin-right: 8px; }

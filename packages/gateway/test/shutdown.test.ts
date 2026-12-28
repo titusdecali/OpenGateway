@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -29,8 +30,9 @@ test('shutdown stops new connections, waits for an open request and for deferred
   let releaseWork!: () => void
   work.add(new Promise<void>((r) => { releaseWork = r }))
   const order: string[] = []
+  const accepted = once(server, 'request')
   const inFlight = get().then((t) => { order.push('request'); return t })
-  await tick()
+  await accepted
   const exit = vi.fn()
   const closeDb = vi.fn(async () => { order.push('db') })
   const done = createShutdown({ server, work, closeDb, exit, timeoutMs: 5000 })()

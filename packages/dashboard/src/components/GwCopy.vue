@@ -5,6 +5,7 @@ import { t } from '../i18n'
 // A copy button. It says "Copied" for two seconds after a copy, and says why when the browser
 // refuses (a page served over plain HTTP from another machine has no clipboard).
 //   <GwCopy :text="token" label="Copy token" />
+const emit = defineEmits<{ failed: [] }>()
 const props = withDefaults(defineProps<{ text: string; label?: string }>(), { label: 'Copy' })
 
 // Long enough to see, short enough to copy again.
@@ -19,6 +20,7 @@ async function onCopy() {
     result.value = 'copied'
   } catch {
     result.value = 'failed'
+    emit('failed')
   }
   clearTimeout(timer)
   timer = setTimeout(() => { result.value = 'idle' }, COPIED_MS)

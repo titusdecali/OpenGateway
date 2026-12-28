@@ -235,3 +235,9 @@ An app that already calls AI can preserve its provider endpoint, credentials, st
 App reports can be lost or inaccurate. They contribute to alerts and analytics, never to routed cap enforcement. Keep routing available for existing clients and centralized controls. Revisit delivery guarantees if reconciliation shows material gaps. Keep provider-specific pricing estimates distinct from actual charges.
 
 The trusted installer now creates the first administrator. It accepts a password privately and supplies only a salted verifier to the host. This replaces the public email claim flow, avoids agent-requested setup codes and permits password-only deployments. The operator must check their address and enable a sender for recovery. Never replace existing accounts on upgrade.
+
+## Interrupted setup and incomplete pricing
+
+A browser can lose the response after key creation commits. Use a per-attempt nonce and a unique database constraint. The original authenticated session can repeat the request for ten minutes without storing recoverable keys in the database. Revocation retains the issuance marker so delayed requests cannot recreate a key. Keep the non-secret integration prompt accessible after setup and allow manual copying.
+
+Use call counts when no prices are available and show how many calls were priced. A missing price must not imply that a provider charged zero. App and provider rankings link to the same scoped records so operators can check an unexpected total.

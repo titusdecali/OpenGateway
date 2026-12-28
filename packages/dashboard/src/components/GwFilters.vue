@@ -155,6 +155,7 @@ const chips = computed<Chip[]>(() => {
   const out: Chip[] = []
   if (f.namespace !== undefined) out.push({ key: 'namespace', label: t('App {value}', { value: f.namespace }), inBar: true, clear: { namespace: undefined } })
   if (f.namespaceExact !== undefined) out.push({ key: 'namespace_exact', label: t('App {value} only', { value: f.namespaceExact }), inBar: true, clear: { namespaceExact: undefined } })
+  if (f.reportingApp !== undefined) out.push({ key: 'reporting_app', label: t('Reported by {app}', { app: f.reportingApp }), inBar: false, clear: { reportingApp: undefined } })
   if (f.actor !== undefined) out.push({ key: 'actor', label: t('Caller {value}', { value: name(f.actor) }), inBar: false, clear: { actor: undefined } })
   if (f.model !== undefined) out.push({ key: 'model', label: t('Model {value}', { value: f.model }), inBar: true, clear: { model: undefined } })
   if (f.owner !== undefined) out.push({ key: 'owner', label: t('Owner {value}', { value: name(f.owner) }), inBar: false, clear: { owner: undefined } })
@@ -172,7 +173,7 @@ function onChipRemove(chip: Chip) {
 function onClearAll() {
   const f = filters.value
   apply({
-    namespace: undefined, namespaceExact: undefined, actor: undefined, owner: undefined, provider: undefined,
+    reportingApp: undefined, namespace: undefined, namespaceExact: undefined, actor: undefined, owner: undefined, provider: undefined,
     model: undefined, tier: undefined, status: undefined, range: f.range, from: f.from, to: f.to,
   })
 }

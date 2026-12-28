@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Reporting reliability
+
+- Recover an interrupted reporting key request in the same session within ten minutes. Reloading and retrying no longer creates an extra key.
+- Reopen app prompts and copy them manually if clipboard access fails. Review the latest report directly in Apps.
+- Check how many calls have prices, distinguish unpriced usage from free calls, and open app and provider rankings to inspect matching calls.
+
 ### Security and onboarding
 
 - New guided Cloudflare installations keep the master key in a Worker secret. Existing installations must preserve their original master key.

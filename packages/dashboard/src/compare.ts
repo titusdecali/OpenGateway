@@ -88,7 +88,12 @@ export function highlights(o: Overview): Highlight[] {
   return out.slice(0, 4)
 }
 
-export interface LinePoint { at: number; now: number | null; before: number | null }
+export interface LinePoint { at: number; now: number | null; before: number | null; incomplete?: boolean }
+
+/** A real zero is a price. A bucket with no calls is empty. An unpriced call is neither. */
+export function spendMissing(r: { unknown?: number; calls: number; spend: number }): boolean {
+  return !!r.unknown && r.unknown === r.calls && r.spend === 0
+}
 
 /**
  * One point per time bucket from `from` to `to`, with this range's value and the previous range's
@@ -98,8 +103,14 @@ export interface LinePoint { at: number; now: number | null; before: number | nu
 export function linePoints(
   o: Overview, from: number, to: number, bucketMs: number, metric: 'spend' | 'calls', nowMs: number,
 ): LinePoint[] {
-  const current = new Map<number, number>()
-  for (const r of o.series) current.set(r.bucket, (current.get(r.bucket) ?? 0) + r[metric])
+  const current = new Map<number, { spend: number; calls: number; unknown: number }>()
+  for (const r of o.series) {
+    const bucket = current.get(r.bucket) ?? { spend: 0, calls: 0, unknown: 0 }
+    bucket.spend += r.spend
+    bucket.calls += r.calls
+    bucket.unknown += r.unknown ?? 0
+    current.set(r.bucket, bucket)
+  }
   const before = new Map(o.previous.series.map((r) => [r.bucket, r[metric]]))
   const span = to - from
   const first = Math.floor(from / bucketMs) * bucketMs
@@ -107,7 +118,10 @@ export function linePoints(
   for (let at = first; at < to; at += bucketMs) {
     // The same clock position one span earlier. Spans are whole buckets except at the edges, so round down.
     const prevAt = Math.floor((at - span) / bucketMs) * bucketMs
-    out.push({ at, now: at <= nowMs ? current.get(at) ?? 0 : null, before: before.get(prevAt) ?? 0 })
+    const bucket = current.get(at)
+    const incomplete = metric === 'spend' && bucket?.unknown
+    const now = at > nowMs || (incomplete && spendMissing(bucket)) ? null : bucket?.[metric] ?? 0
+    out.push({ at, now, before: metric === 'spend' && o.previous.totals.unknown ? null : before.get(prevAt) ?? 0, ...(incomplete ? { incomplete: true } : {}) })
   }
   return out
 }

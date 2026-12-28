@@ -9,7 +9,7 @@ import GwProvider from '../components/GwProvider.vue'
 import { providerName } from '../setup-state'
 import GwShell from '../components/GwShell.vue'
 import type { AlertRule } from '../alert-text'
-import { delta, highlights, linePoints, spanText, type Delta } from '../compare'
+import { delta, highlights, linePoints, spanText, spendMissing, type Delta } from '../compare'
 import { apiQuery, fromQuery, hasScope, rangeText, toQuery } from '../filters'
 import { count, DASH, money, shortDate, shortTime } from '../format'
 import { t } from '../i18n'
@@ -305,12 +305,19 @@ const ARROW = { up: '▲', down: '▼', flat: '' } as const
 const notes = computed(() => (data.value && attempted.value > 0 ? highlights(data.value) : []))
 const empty = computed(() => data.value !== null && attempted.value === 0)
 
+const missing = computed(() => !!totals.value && spendMissing(totals.value))
+const chartMetric = computed(() => missing.value ? 'calls' : 'spend')
+const comparable = computed(() => missing.value || (!totals.value?.unknown && !before.value?.unknown))
 const hourly = computed(() => spanMs.value <= 2 * 86_400_000)
 const points = computed(() => (data.value
-  ? linePoints(data.value, span.value.from, span.value.to, hourly.value ? 3_600_000 : 86_400_000, 'spend', loadedAt.value)
+  ? linePoints(data.value, span.value.from, span.value.to, hourly.value ? 3_600_000 : 86_400_000, chartMetric.value, loadedAt.value)
   : []))
 const updatedAt = computed(() => new Date(loadedAt.value).toLocaleTimeString('en-GB'))
-const chartTitle = computed(() => (hourly.value ? t('Spend per hour') : t('Spend per day')))
+const chartTitle = computed(() => {
+  if (missing.value) return hourly.value ? t('Calls per hour') : t('Calls per day')
+  if (totals.value?.unknown) return hourly.value ? t('Known spend per hour') : t('Known spend per day')
+  return hourly.value ? t('Spend per hour') : t('Spend per day')
+})
 const ruleChecksNote = computed(() => (data.value
   ? t('{calls} on calls, {checks} checking {n} calls against your rules.', { calls: money(data.value.totals.spendWithoutRuleChecks), checks: money(data.value.ruleChecks.spend), n: count(data.value.ruleChecks.calls) })
   : ''))
@@ -326,7 +333,7 @@ const WEEK_MS = 7 * 86_400_000
 const MAX_WEEK_COLS = 8
 interface WeekColumn { tick: string; value: number }
 const weekColumns = computed<WeekColumn[]>(() => {
-  if (hourly.value) return []
+  if (hourly.value || totals.value?.unknown) return []
   const pts = points.value
   const out: WeekColumn[] = []
   let i = 0
@@ -405,6 +412,7 @@ const failuresEmpty = computed(() => (filters.value.status && filters.value.stat
   ? t('The status filter shows {status} calls only.', { status: filters.value.status })
   : t('No call failed in this range.')))
 const allFailedLink = computed(() => ({ path: '/logs', query: { ...logsQuery.value, status: 'failed' } }))
+const appLink = (reporting_app: string) => ({ path: '/logs', query: { ...logsQuery.value, reporting_app } })
 const providerLink = (provider: string) => ({ path: '/logs', query: { ...logsQuery.value, provider } })
 const now = Date.now()
 </script>
@@ -446,16 +454,21 @@ const now = Date.now()
         <section class="card headline" :aria-label="t('Totals')" :aria-busy="loading && !data ? true : undefined">
           <span class="card-index">.01</span>
           <div class="lead">
-            <span class="kicker">{{ t('Spend (USD)') }}</span>
-            <span v-if="totals" ref="heroFigure" class="hero-figure num">{{ totals.unknown && totals.unknown === totals.calls && totals.spend === 0 ? '—' : money(totals.spend) }}</span>
+            <span class="kicker">{{ totals?.unknown ? t('Known spend (USD)') : t('Spend (USD)') }}</span>
+            <span v-if="totals" ref="heroFigure" class="hero-figure num">{{ missing ? DASH : money(totals.spend) }}</span>
             <span v-else class="skeleton money-bar" />
             <span v-if="changes" class="change" :class="changes.spend.tone">
               <span aria-hidden="true">{{ ARROW[changes.spend.dir] }}</span> {{ changeText(changes.spend) }} <span class="vs">{{ spendBeforeText }}</span>
             </span>
-            <span v-if="totals && totals.spend > 0 && totals.reported != null" class="note">
-              {{ t('{reported} reported · {estimated} estimated', { reported: money(totals.reported), estimated: money(totals.estimated) }) }}
+            <span v-if="totals?.calls" class="note">
+              {{ t('Calls with prices: {priced} of {calls}', { priced: count(totals.calls - (totals.unknown ?? 0)), calls: count(totals.calls) }) }}
             </span>
-            <span v-if="totals?.unknown" class="note">{{ t('Cost unavailable for {n} calls. Actual charges may be higher.', { n: count(totals.unknown) }) }}</span>
+            <span v-if="totals && !missing && (totals.reportedCalls || totals.estimatedCalls || totals.estimated)" class="note">
+              <template v-if="totals.reportedCalls">{{ t('{cost} reported', { cost: money(totals.reported) }) }}</template>
+              <template v-if="totals.reportedCalls && (totals.estimatedCalls || totals.estimated)"> · </template>
+              <template v-if="totals.estimatedCalls || totals.estimated">{{ t('{cost} estimated', { cost: money(totals.estimated) }) }}</template>
+            </span>
+            <span v-if="totals?.unknown" class="note">{{ t('Include the charge or an estimate in usage reports. Missing charges can delay spending alerts.') }}</span>
             <span v-if="data && data.ruleChecks.spend > 0" class="note">
               {{ ruleChecksNote }}
             </span>
@@ -491,8 +504,8 @@ const now = Date.now()
               <span v-if="live && data" class="chart-live" role="status"><span class="dot" aria-hidden="true" />{{ t('Live, updated {time}', { time: updatedAt }) }}</span>
             </div>
             <div class="chart-head-right">
-              <label v-if="chartKind === 'line'" class="vs-prev"><input type="checkbox" class="switch" :checked="compare" @change="onCompare">{{ t('Vs previous') }}</label>
-              <div v-else class="segmented" role="group" :aria-label="t('Draw as')">
+              <label v-if="chartKind === 'line' && comparable" class="vs-prev"><input type="checkbox" class="switch" :checked="compare" @change="onCompare">{{ t('Vs previous') }}</label>
+              <div v-if="chartKind !== 'line'" class="segmented" role="group" :aria-label="t('Draw as')">
                 <button type="button" class="seg" :class="{ selected: namespaceShape === 'lines' }" value="lines" :aria-pressed="namespaceShape === 'lines'" @click="onShape">{{ t('Lines') }}</button>
                 <button type="button" class="seg" :class="{ selected: namespaceShape === 'bars' }" value="bars" :aria-pressed="namespaceShape === 'bars'" @click="onShape">{{ t('Bars') }}</button>
               </div>
@@ -506,9 +519,11 @@ const now = Date.now()
             </div>
           </header>
           <div v-if="loading && !data" class="skeleton chart-bar" />
-          <UsageLine v-else-if="chartKind === 'line'" :points="points" :metric="'spend'" :compare="compare" :live="live" :hourly="hourly" />
-          <SpendChart v-else :series="data?.series ?? []" :from="span.from" :to="span.to" :selected="chosen" :order="namespaceOrder" :more-count="moreNamespaces" :shape="namespaceShape" />
+          <UsageLine v-else-if="chartKind === 'line'" :points="points" :metric="chartMetric" :compare="compare && comparable" :live="live" :hourly="hourly" />
+          <SpendChart v-else :metric="chartMetric" :series="data?.series ?? []" :from="span.from" :to="span.to" :selected="chosen" :order="namespaceOrder" :more-count="moreNamespaces" :shape="namespaceShape" />
 
+          <p v-if="missing" class="chart-caption">{{ t('Showing calls because no prices were recorded.') }}</p>
+          <p v-else-if="totals?.unknown" class="chart-caption">{{ t('Only known amounts are shown. Gaps indicate calls without prices.') }}</p>
           <div v-if="showWeekStrip" class="week-strip">
             <div v-for="w in weekColumns" :key="w.tick" class="week-col">
               <div class="week-tick">{{ w.tick }}</div>
@@ -519,13 +534,13 @@ const now = Date.now()
         </section>
       </div>
 
-      <SpendBreakdown v-if="data && !loading && !error" :key="JSON.stringify(logsQuery)" :query="spendQuery" :total="data.totals.spend" />
+      <SpendBreakdown v-if="data && !loading && !error" :key="JSON.stringify(logsQuery)" :query="spendQuery" :total="data.totals.spend" :incomplete="!!data.totals.unknown" />
 
       <h2 class="visually-hidden">{{ t('Who spent it') }}</h2>
       <div class="grid lists">
-        <RankList v-if="reportedApps.length" :title="t('Reporting apps')" :rows="reportedApps" by="spend" :loading="loading && !data" />
+        <RankList v-if="reportedApps.length" :title="t('Reporting apps')" :rows="reportedApps" :link="appLink" by="spend" :loading="loading && !data" />
         <RankList index=".03" :title="t('Apps and features')" :note="reportsNote" :rows="namespaceRows" :by="'spend'" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
-        <RankList index=".04" :title="t('Providers')" :rows="providerRows" by="spend" :loading="loading && !data" icons />
+        <RankList index=".04" :title="t('Providers')" :rows="providerRows" :link="providerLink" by="spend" :loading="loading && !data" icons />
         <RankList v-if="routing && !reportedApps.length" :title="t('Who called')" :title-hint="t('A person or an app\'s access key.')" :rows="actorRows" :by="'spend'" :loading="loading && !data" />
         <RankList index=".05" :title="t('Models')" :rows="modelRows" :by="'spend'" :loading="loading && !data" />
       </div>

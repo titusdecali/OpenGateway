@@ -40,6 +40,7 @@ const STATUSES: readonly CallStatus[] = ['ok', 'rejected', 'failed', 'aborted']
 export interface ReportFilter {
   from: number; to: number // from is included, to is not
   routedOnly?: boolean
+  reportingApp?: string
   namespace?: string; namespaceExact?: string
   actor?: string; owner?: string; provider?: string; model?: string; tier?: string
   status?: CallStatus
@@ -73,7 +74,7 @@ export function parseFilter(query: Record<string, string>, now: number): ReportF
   if (q !== undefined && q.length > MAX_Q_LENGTH) throw bad(`"q" is longer than ${MAX_Q_LENGTH} characters.`)
   if (query.flagged !== undefined && query.flagged !== '' && query.flagged !== '1' && query.flagged !== '0') throw bad('"flagged" must be 1.')
   return {
-    from, to, namespace: text('namespace'), namespaceExact: text('namespace_exact'),
+    from, to, reportingApp: text('reporting_app'), namespace: text('namespace'), namespaceExact: text('namespace_exact'),
     actor: text('actor'), owner: text('owner'), provider: text('provider'), model: text('model'), tier: text('tier'),
     status: status as CallStatus | undefined, flagged: query.flagged === '1', q,
   }
@@ -97,6 +98,7 @@ function where(eb: Eb, f: ReportFilter, rules: RuleRows = 'auto'): Expression<Sq
     all.push(eb('namespace', '=', RULES_NAMESPACE))
   }
   if (rules === 'auto' && !namesRules) all.push(eb.or([eb('namespace', 'is', null), eb('namespace', '<>', RULES_NAMESPACE)]))
+  if (f.reportingApp !== undefined) all.push(eb('report_hash', 'is not', null), eb('actor_id', '=', f.reportingApp))
   if (f.routedOnly) all.push(eb('report_hash', 'is', null))
   if (f.namespace !== undefined) {
     // substr instead of LIKE, so '_' and '%' in a name need no escaping.
@@ -176,12 +178,14 @@ const unknownCount = () => countWhen(sql`(cost_source IS NULL OR cost_source = '
 const costSources = () => [
   sql<number>`SUM(CASE WHEN cost_source = 'provider_reported' THEN cost_usd ELSE 0 END)`.as('reported'),
   sql<number>`SUM(CASE WHEN cost_source IN ('computed', 'partial') THEN cost_usd ELSE 0 END)`.as('estimated'),
+  countWhen(sql`status <> 'rejected' AND cost_source = 'provider_reported'`).as('reportedCalls'),
+  countWhen(sql`status <> 'rejected' AND cost_source = 'computed'`).as('estimatedCalls'),
   unknownCount(),
 ]
 
 export interface Overview {
-  totals: { reported: number; estimated: number; unknown: number; spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
-  series: { bucket: number; namespace: string; spend: number; calls: number }[]
+  totals: { reportedCalls: number; estimatedCalls: number; reported: number; estimated: number; unknown: number; spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
+  series: { bucket: number; unknown?: number; namespace: string; spend: number; calls: number }[]
   topNamespaces: { unknown?: number; namespace: string; spend: number; calls: number }[]
   reportedApps?: { key: string; spend: number; calls: number; unknown: number }[]
   topActors: { unknown?: number; actor: string; spend: number; calls: number }[]
@@ -212,6 +216,7 @@ async function totals(db: Db, f: ReportFilter): Promise<Overview['totals']> {
     ])
     .executeTakeFirst()
   return {
+    reportedCalls: num(t?.reportedCalls), estimatedCalls: num(t?.estimatedCalls),
     reported: num(t?.reported), estimated: num(t?.estimated), unknown: num(t?.unknown),
     spend: num(t?.spend), calls: num(t?.calls), errors: num(t?.errors), fallbacks: num(t?.fallbacks),
     rejected: num(t?.rejected), spendWithoutRuleChecks: num(t?.plain_spend),
@@ -250,12 +255,12 @@ async function series(db: Db, f: ReportFilter, topNames: string[]): Promise<Over
   const named = await db.selectFrom('call_logs')
     .where((eb) => where(eb, f, 'include')).where('namespace', 'in', names)
     .groupBy([bucket, 'namespace'])
-    .select((eb) => [bucket.as('bucket'), 'namespace', spendSum(eb).as('spend'), callCount().as('calls')])
+    .select((eb) => [bucket.as('bucket'), 'namespace', unknownCount(), spendSum(eb).as('spend'), callCount().as('calls')])
     .execute()
   const rest = (cond: (eb: Eb) => Expression<SqlBool>) => db.selectFrom('call_logs')
     .where((eb) => where(eb, f)).where(cond)
     .groupBy(bucket)
-    .select((eb) => [bucket.as('bucket'), spendSum(eb).as('spend'), callCount().as('calls')])
+    .select((eb) => [bucket.as('bucket'), unknownCount(), spendSum(eb).as('spend'), callCount().as('calls')])
     .execute()
   // Two more lines: namespaces past the named ones ('other'), and calls that carry no namespace (NO_NAMESPACE).
   const [other, none] = await Promise.all([
@@ -264,9 +269,9 @@ async function series(db: Db, f: ReportFilter, topNames: string[]): Promise<Over
   ])
   const last = (name: string) => (name === NO_NAMESPACE ? 2 : name === 'other' ? 1 : 0)
   const out = [
-    ...named.map((r) => ({ bucket: num(r.bucket), namespace: String(r.namespace), spend: num(r.spend), calls: num(r.calls) })),
-    ...other.map((r) => ({ bucket: num(r.bucket), namespace: 'other', spend: num(r.spend), calls: num(r.calls) })),
-    ...none.map((r) => ({ bucket: num(r.bucket), namespace: NO_NAMESPACE, spend: num(r.spend), calls: num(r.calls) })),
+    ...named.map((r) => ({ bucket: num(r.bucket), ...(num(r.unknown) ? { unknown: num(r.unknown) } : {}), namespace: String(r.namespace), spend: num(r.spend), calls: num(r.calls) })),
+    ...other.map((r) => ({ bucket: num(r.bucket), ...(num(r.unknown) ? { unknown: num(r.unknown) } : {}), namespace: 'other', spend: num(r.spend), calls: num(r.calls) })),
+    ...none.map((r) => ({ bucket: num(r.bucket), ...(num(r.unknown) ? { unknown: num(r.unknown) } : {}), namespace: NO_NAMESPACE, spend: num(r.spend), calls: num(r.calls) })),
   ]
   return out.sort((a, b) => a.bucket - b.bucket || last(a.namespace) - last(b.namespace) || a.namespace.localeCompare(b.namespace))
 }
@@ -399,6 +404,7 @@ export async function spendBreakdown(db: Db, f: ReportFilter, offset = 0) {
       namespace: r.namespace, provider: r.provider, model: r.model, spend: num(r.spend),
       calls: num(r.calls), input: num(r.input), output: num(r.output), cached: num(r.cached),
       missingInput: num(r.missingInput), missingOutput: num(r.missingOutput), missingCached: num(r.missingCached),
+      reportedCalls: num(r.reportedCalls), estimatedCalls: num(r.estimatedCalls),
       reported: num(r.reported), estimated: num(r.estimated), unknown: num(r.unknown),
     })),
     more: rows.length > size,

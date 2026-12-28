@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { money, shortDate } from '../../format'
+import { spendMissing } from '../../compare'
+import { count, money, shortDate } from '../../format'
 import { t } from '../../i18n'
 import { appLabel, RULES_NAMESPACE, type Overview } from '../../reports'
 
@@ -14,6 +15,7 @@ import { appLabel, RULES_NAMESPACE, type Overview } from '../../reports'
 // The chosen app is drawn thicker (or at full strength, as bars) and the others fainter. Pointing at the chart lists every
 // app's spend for that day, largest first, so the chart does not depend on telling hues apart.
 const props = defineProps<{
+  metric: 'calls' | 'spend'
   series: Overview['series']
   from: number
   to: number
@@ -67,15 +69,23 @@ const buckets = computed<number[]>(() => {
   return out
 })
 
-interface Line { key: string; name: string; colour: string; values: number[] }
+const fmt = (n: number) => props.metric === 'calls' ? count(n) : money(n)
+interface Line { key: string; name: string; colour: string; values: (number | null)[]; partial: boolean[] }
 const lines = computed<Line[]>(() => {
-  const by = new Map<string, Map<number, number>>()
+  const by = new Map<string, Map<number, Overview['series'][number]>>()
   for (const p of props.series) {
-    const m = by.get(p.namespace) ?? new Map<number, number>()
-    m.set(p.bucket, (m.get(p.bucket) ?? 0) + p.spend)
+    const m = by.get(p.namespace) ?? new Map<number, Overview['series'][number]>()
+    m.set(p.bucket, p)
     by.set(p.namespace, m)
   }
-  const line = (key: string, name: string, colour: string): Line => ({ key, name, colour, values: buckets.value.map((b) => by.get(key)?.get(b) ?? 0) })
+  const line = (key: string, name: string, colour: string): Line => {
+    const rows = buckets.value.map((b) => by.get(key)?.get(b))
+    return {
+      key, name, colour,
+      values: rows.map(r => r && props.metric === 'spend' && spendMissing(r) ? null : r?.[props.metric] ?? 0),
+      partial: rows.map(r => props.metric === 'spend' && !!r?.unknown),
+    }
+  }
   const out = props.order.filter((n) => by.has(n)).slice(0, COLOURS).map((n) => line(n, appLabel(n), `var(--cat-${props.order.indexOf(n) % COLOURS + 1})`))
   if (by.has(RULES_NAMESPACE) && !out.some(l => l.key === RULES_NAMESPACE)) out.push(line(RULES_NAMESPACE, appLabel(RULES_NAMESPACE), 'var(--text)'))
   if (by.has('other')) out.push(line('other', props.moreCount === 1 ? t('{n} more feature', { n: props.moreCount }) : t('{n} more features', { n: props.moreCount }), 'var(--chart-2)'))
@@ -84,7 +94,7 @@ const lines = computed<Line[]>(() => {
 })
 
 const top = computed(() => {
-  const max = Math.max(0, ...lines.value.flatMap((l) => l.values))
+  const max = Math.max(0, ...lines.value.flatMap((l) => l.values.map(v => v ?? 0)))
   if (max === 0) return 1
   const pow = 10 ** Math.floor(Math.log10(max))
   return TOP_STEPS.map((m) => m * pow).find((v) => v >= max)!
@@ -104,7 +114,7 @@ interface BarRect { key: string; x: number; y: number; h: number; colour: string
 const barRects = computed<BarRect[]>(() => {
   const out: BarRect[] = []
   lines.value.forEach((l, n) => l.values.forEach((v, i) => {
-    if (v <= 0) return
+    if (v === null || v <= 0) return
     out.push({
       key: `${l.key}/${i}`, x: PAD_LEFT + i * slot.value + slot.value * (1 - GROUP_SHARE) / 2 + n * barW.value,
       y: y(v), h: y(0) - y(v), colour: l.colour, dim: props.selected !== null && l.key !== props.selected,
@@ -113,11 +123,11 @@ const barRects = computed<BarRect[]>(() => {
   return out
 })
 const y = (v: number) => PAD_TOP + innerH - (v / top.value) * innerH
-const path = (l: Line) => l.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')
+const path = (l: Line) => l.values.map((v, i) => v === null ? '' : `${i && l.values[i - 1] !== null ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')
 
 /** The chosen line is drawn last, so it sits on top of the others. */
 const drawn = computed(() => [...lines.value].sort((a, b) => Number(a.key === props.selected) - Number(b.key === props.selected)))
-const ticks = computed(() => [0, 0.5, 1].map((f) => ({ y: y(top.value * f), label: money(top.value * f) })))
+const ticks = computed(() => (props.metric === 'calls' && top.value === 1 ? [0, 1] : [0, 0.5, 1]).map((f) => ({ y: y(top.value * f), label: fmt(top.value * f) })))
 
 function label(at: number): string {
   if (size.value === HOUR_MS) return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -139,7 +149,7 @@ const xLabels = computed(() => {
 /** The key under the chart. While pointing at the chart, each entry carries that day's spend, largest first. */
 const keyRows = computed(() => {
   const i = hover.value
-  const rows = lines.value.map((l) => ({ key: l.key, name: l.name, colour: l.colour, value: i === null ? null : l.values[i] ?? 0 }))
+  const rows = lines.value.map((l) => ({ key: l.key, name: l.name, colour: l.colour, partial: i !== null && l.partial[i], value: i === null ? undefined : l.values[i] }))
   return i === null ? rows : rows.sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
 })
 const hoverX = computed(() => (hover.value === null ? null : x(hover.value)))
@@ -159,7 +169,11 @@ function onLeave() {
 }
 
 const ariaLabel = computed(() => {
-  const totals = lines.value.map((l) => `${l.name} ${money(l.values.reduce((a, v) => a + v, 0))}`).join(', ')
+  const totals = lines.value.map((l) => {
+    const sum = l.values.reduce<number>((a, v) => a + (v ?? 0), 0)
+    return `${l.name} ${l.partial.some(Boolean) ? t('Incomplete') : fmt(sum)}`
+  }).join(', ')
+  if (props.metric === 'calls') return t('Calls by feature. {totals}.', { totals })
   return size.value === HOUR_MS ? t('Spend per hour by feature. {totals}.', { totals }) : t('Spend per day by feature. {totals}.', { totals })
 })
 </script>
@@ -190,7 +204,7 @@ const ariaLabel = computed(() => {
     <ul v-if="keyRows.length" class="legend" :aria-label="t('Key')">
       <li v-for="r in keyRows" :key="r.key" :class="{ chosen: r.key === selected }">
         <span class="key" aria-hidden="true" :style="{ background: r.colour }" />{{ r.name }}
-        <span v-if="r.value !== null" class="num value">{{ money(r.value) }}</span>
+        <span v-if="r.value !== undefined" class="num value">{{ r.value === null ? t('Unknown') : r.partial ? t('{cost} (partial)', { cost: fmt(r.value) }) : fmt(r.value) }}</span>
       </li>
     </ul>
   </div>
