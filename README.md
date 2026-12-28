@@ -2,11 +2,13 @@
 
 **See what each AI feature costs.** OpenGateway is a self-hosted dashboard for AI usage. See which app made a call, which feature triggered it, which provider and model handled it, how many tokens it used and what it cost in USD.
 
-## 100% PRIVATE FROM THE OPENGATEWAY TEAM
+## 100% DATA PRIVACY
 
-**We don’t receive, store or track your data.** OpenGateway has no built-in telemetry that sends your activity to us. Your deployment stores the usage records and accounts.
+**Deploy OpenGateway on servers you choose and control.** Your usage records stay on your infrastructure. OpenGateway has no built-in telemetry. We don’t receive, store or track your data.
 
-Your app keeps calling its AI provider directly. After each attempt, your server sends a small usage report to **your** OpenGateway installation in the background. Provider keys, prompts and responses stay out of OpenGateway in this mode. The provider still processes the AI request. Your host, email sender and any optional integrations handle the data you send them. [See where data goes](docs/security.md#where-your-data-goes).
+**No AI provider API keys are required to set up OpenGateway reporting.** Your app keeps calling its AI providers directly. It uses a write-only reporting key from your installation to send usage and cost data in the background. Provider keys, prompts and responses stay out of OpenGateway.
+
+Your host and any optional services you enable, such as email alerts, process the data you share with them. [See where your data goes](docs/security.md#where-your-data-goes).
 
 [![OpenGateway Overview showing recorded spend and the apps and models behind it](docs/screenshots/overview.jpg)](docs/screenshots/overview.jpg)
 
