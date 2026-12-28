@@ -164,14 +164,34 @@ if (ONLY === 'all' || ONLY === 'setup') {
   }
   await page.reload()
   await page.getByText('View calls').first().waitFor()
+  // Capture all README images from this same run. These are synthetic reports,
+  // never provider invoices. Fail if the sample data no longer matches the guide.
+  const capture = async (name, fullPage = true) => {
+    await page.waitForLoadState('networkidle')
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: join(OUT, name + '.jpg'), quality: 92, fullPage, animations: 'disabled' })
+    shots.push(name + '.jpg')
+  }
+  const expectText = async (selector, values) => {
+    const text = await page.locator(selector).innerText()
+    for (const value of values) {
+      if (!text.includes(value)) throw Error('README screenshot missing ' + value)
+    }
+  }
+  await expectText('.apps', ['support.chat.reply', 'OpenRouter', 'editor.draft.review', 'Google', '$0.052', '$0.024'])
+  await capture('apps')
   await shoot(page, 'apps')
   await page.goto(BASE + '/admin/logs')
   await page.locator('.provider .provider-icon:visible').first().waitFor()
   await page.locator('.provider:visible').filter({ hasText: 'ZenMux' }).first().waitFor()
-  await page.screenshot({ path: join(OUT, 'calls.jpg'), quality: 92 })
+  await expectText('.gw-table', ['support.chat.reply', 'OpenRouter', 'anthropic/claude-sonnet-4.5', 'support.ticket.summary', 'ZenMux', 'openai/gpt-4.1'])
+  await capture('calls', false)
   await shoot(page, 'calls')
   await page.goto(BASE + '/admin/overview')
   await page.locator('.breakdown button.line').first().waitFor()
+  await expectText('.headline', ['150', '$3.72', '$3.00', '$0.72'])
+  await expectText('.breakdown', ['support.chat.reply', '$2.73', 'support.ticket.summary', '$0.24'])
+  await capture('overview')
   await shoot(page, 'reporting')
   await page.locator('.breakdown button.line').first().click()
   const filtered = page.waitForResponse(r => r.url().includes('/api/logs?') && new URL(r.url()).searchParams.get('provider') === 'openrouter')
@@ -224,7 +244,7 @@ if (ONLY === 'all' || ONLY === 'pages') {
     if (name === 'overview') {
       const table = page.locator('.breakdown')
       await page.setViewportSize({ ...DESKTOP, height: 1030 })
-      await page.screenshot({ path: join(OUT, 'overview.jpg'), quality: 92 })
+      await page.screenshot({ path: join(OUT, 'demo-overview.jpg'), quality: 92 })
       await page.setViewportSize(DESKTOP)
       await table.locator('button.line').first().click()
       await table.locator('.detail').waitFor()

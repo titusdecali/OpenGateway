@@ -1,16 +1,18 @@
 # OpenGateway
 
-**See what each AI feature costs.** OpenGateway is a self-hosted dashboard for AI usage. See which app made a call, which feature triggered it, which provider and model handled it, how many tokens it used and what it cost in USD.
+**See what each AI feature costs.** Your app calls AI providers directly and reports usage in the background. OpenGateway shows which app and feature made each reported call, the provider and model used, and token counts and USD costs when available.
 
 ## 100% DATA PRIVACY
 
-**Deploy OpenGateway on servers you choose and control.** Your usage records stay on your infrastructure. OpenGateway has no built-in telemetry. We don’t receive, store or track your data.
+**You choose where to host OpenGateway and store your usage records.** OpenGateway has no built-in telemetry to the OpenGateway team. We don’t receive, store or track your reports.
 
-**No AI provider API keys are required to set up OpenGateway reporting.** Your app keeps calling its AI providers directly. It uses a write-only reporting key from your installation to send usage and cost data in the background. Provider keys, prompts and responses stay out of OpenGateway.
+**Reporting requires no AI provider API keys in OpenGateway.** Your app keeps its existing credentials. The reporting helper sends usage metadata to your installation with a write-only reporting key. It leaves out prompts, replies and provider keys.
 
-Your host and any optional services you enable, such as email alerts, process the data you share with them. [See where your data goes](docs/security.md#where-your-data-goes).
+Your host processes the data you store there. Email services receive the messages you enable. [Optional routing](#optional-routing) also sends request content through your installation. [See where your data goes](docs/security.md#where-your-data-goes).
 
-[![OpenGateway Overview showing recorded spend and the apps and models behind it](docs/screenshots/overview.jpg)](docs/screenshots/overview.jpg)
+[![Overview showing spend by feature, provider and model for two apps](docs/screenshots/overview.jpg)](docs/screenshots/overview.jpg)
+
+*All three screenshots show the same 150 simulated calls over 30 days. The $3.72 total includes $3.00 reported by the apps and $0.72 estimated. These are sample amounts, not provider rates or actual charges.*
 
 ## Start here
 
@@ -32,13 +34,14 @@ Prefer to set it up yourself? [Install the dashboard](#set-it-up-for-your-compan
 
 ## Connect an app
 
-1. Sign in at **your OpenGateway URL + `/admin`**. Open **Apps**, enter a short name like `support` and choose **Create reporting key**.
-2. Set `OPENGATEWAY_URL` (for example, `https://ai.example.org`) and `OPENGATEWAY_REPORT_KEY` on the app’s server. Keep the key private. It can submit usage for that app, but cannot call models or read the dashboard.
-3. Use **Copy setup prompt** in **Apps** for an agent handoff without secrets, or [add a background report](docs/integrating.md) where your server already calls AI. Keep the existing provider, keys, model and base URL. Report one event per provider attempt, including retries, streams and fallbacks.
+1. Sign in as an administrator at **your OpenGateway URL + `/admin`**. Open **Apps**, enter a short app name like `support` and choose **Create reporting key**.
+2. Save `OPENGATEWAY_URL` (the HTTPS origin, such as `https://ai.example.org`, without `/admin` or `/v1`) and `OPENGATEWAY_REPORT_KEY` on your app’s server. The key can submit usage for this app. It cannot call models or read the dashboard.
+3. For a coding agent, select **Copy setup prompt**. Keep the key out of chat. Choose **I saved the key** once you’ve stored it securely. For manual setup, [add the background report](docs/integrating.md) where your server calls AI.
+4. Keep your provider URL, credentials and model unchanged. Report each observable provider attempt once, including retries and fallbacks. For streams, capture final usage when available. Reuse the same `request_id` when retrying delivery of a report.
 
 [![Apps page for creating and managing reporting keys](docs/screenshots/apps.jpg)](docs/screenshots/apps.jpg)
 
-After the first report, **Apps** shows the feature, provider, model and cost. Use **Setup prompt** beside the app to reopen the instructions without creating a new key.
+**Apps** shows each key’s latest report, including the feature, provider, model and cost when available. Choose **Setup prompt** beside the app to reopen instructions without creating a new key.
 
 **No need to register each feature or model.** The reporting key supplies the app name. Give each operation a stable name and report the provider your app actually contacted, separately from the model it returned.
 
@@ -72,7 +75,7 @@ Add this line to your app’s `AGENTS.md` or equivalent project instructions.
 
 In **Overview**, check how many calls have prices before relying on the total. Select an app or provider in the rankings to see its calls. Under **Spend by feature, provider and model**, expand a feature, compare providers and models, then select **View these calls**. [Understand costs and missing usage](docs/costs.md).
 
-- **Reported spend** depends on the usage your app sends. Supply actual USD charges when available. Estimates can use app pricing or matching prices in your installation. Missing prices can leave costs unknown. Check your provider for remaining credits and final charges.
+- **Spend** combines reported and estimated costs. Send the actual USD charge when available. Estimates can come from your app or matching prices in OpenGateway. Unpriced calls have unknown cost. Check your provider for final charges and remaining credits.
 - **Alerts** can warn you after usage arrives. Reporting cannot block the next call. Use your provider’s spending controls for direct requests.
 - **Coverage** depends on delivery. If OpenGateway is unavailable, AI requests should still succeed. Retry the same report in the background and monitor missed deliveries. [Production checklist](docs/first-real-run.md)
 
@@ -80,7 +83,7 @@ In **Overview**, check how many calls have prices before relying on the total. S
 
 ### Install on Cloudflare
 
-For a **new** installation, use a private terminal with Node.js 22+, pnpm and your Cloudflare account. You can use a Workers address without buying a domain.
+For a **new** installation, use a private terminal with Git and a Cloudflare account. The tested versions are Node.js 22.23.4 and pnpm 11.1.2. You can use a Workers address without buying a domain.
 
 ```sh
 git clone https://github.com/titusdecali/OpenGateway.git
@@ -92,11 +95,11 @@ pnpm setup:cloudflare
 
 Enter your administrator email and choose a password privately. **There’s no OpenGateway setup code.** Choose a sender for recovery and alerts.
 
-- **1 · AgentMail** provides a free starter address without your own domain. AgentMail verifies your email during provisioning. Enter its code privately in the terminal. [Limits and alternatives](docs/email.md#free-sender-without-a-domain)
-- **2 · Cloudflare** uses a sending domain you control.
+- **1 · AgentMail** provides a [free starter sender](https://www.agentmail.to/pricing) without your own domain. Enter [AgentMail’s six-digit verification code](https://docs.agentmail.to/api-reference/agent/sign-up) privately in the terminal. [Limits and alternatives](docs/email.md#free-sender-without-a-domain)
+- **2 · Cloudflare** uses a [sending domain you control](https://developers.cloudflare.com/email-service/get-started/send-emails/).
 - **3 · Skip email** lets you sign in with a password. Recovery emails, invitations by email and email alerts require a sender.
 
-Approve the resources and deployment. Save the printed OpenGateway URL. Back up `.wrangler/opengateway.json` and `.env.opengateway-worker.json` privately, separate from your database backup. Open `/admin` and sign in with the email and password you chose. [Cloudflare guide](docs/hosts/cloudflare.md#guided-install) · [Connect an app](#connect-an-app)
+Approve the resources and deployment. Save the printed OpenGateway URL. Back up `.wrangler/opengateway.json` and `.env.opengateway-worker.json` (plus `.env.agentmail.json` if you chose AgentMail) privately, separate from your database backup. Open `/admin` and sign in with the email and password you chose. [Cloudflare guide](docs/hosts/cloudflare.md#guided-install) · [Connect an app](#connect-an-app)
 
 ### Other hosts
 
@@ -104,7 +107,7 @@ Start with [Docker](docs/hosts/docker.md), [VM](docs/hosts/vm.md), [Railway](doc
 
 ### Set up recovery before you sign out
 
-Verify delivery from **Settings → Email**. Test sign-in with an email code in a private browser window while your main session stays open. If you forget your password, sign in with an email code and open **Your account → Password** within 10 minutes. [Sign-in help and team access](docs/sign-in.md)
+With a sender configured, go to **Settings → Email → Send a test email** and check your inbox. Keep the dashboard open and try signing in with an email code in a private window. To reset a forgotten password, sign in with an email code, select your name and change your password under **Your account → Password** within 10 minutes of signing in. [Sign-in help and team access](docs/sign-in.md)
 
 Configure spending warnings and recipients separately in **Alerts → New alert**. With routing enabled, the page is called **Alerts and limits**. [Change email providers](docs/email.md#change-email-service-in-settings) as your team grows.
 

@@ -17,41 +17,21 @@ Keep passwords, reporting keys, verification codes and provider credentials out 
 **First installation and first app.** Use this in the app that makes AI requests.
 
 ```text
-Set up self-hosted OpenGateway reporting for this app. Read README.md,
-docs/integrating.md and skills/opengateway-reporting/SKILL.md from
-https://github.com/titusdecali/OpenGateway. Use the same reviewed version
-throughout. Check for an existing installation first. If one exists,
-reuse its OpenGateway URL and preserve its database, settings and keys.
+Set up self-hosted OpenGateway reporting for this app. Read README.md, docs/integrating.md and skills/opengateway-reporting/SKILL.md at https://github.com/titusdecali/OpenGateway. Use the same reviewed commit throughout.
 
-For a new install use a separate OpenGateway checkout. Recommend a host
-that fits my project, defaulting to the guided Cloudflare install. Explain
-the resources, costs and email options. Get approval before provisioning,
-changing DNS, sending email, deploying or making paid requests. Prepare
-the environment, then hand me the exact command and working directory
-for the private installer (pnpm setup:cloudflare on Cloudflare). I choose
-my admin email and password. AgentMail can provide a free starter sender
-without my own domain. I handle any sender verification privately.
-Never inspect my inbox, secret files, password or verification codes.
+Check for an existing installation first. Reuse it if present and preserve its database, settings and keys. For a new installation, use a separate checkout and default to the guided Cloudflare setup. Explain resources, costs and email options. Ask before provisioning, changing DNS, sending email, deploying or making paid requests.
 
-Check /healthz. Give me the exact /admin link. I sign in, open Apps,
-create a reporting key and store it in the app's server secret manager.
-Guide me through that handoff without seeing the key. Use OPENGATEWAY_URL
-and OPENGATEWAY_REPORT_KEY. Verify email recovery and alert readiness
-with me. Note anything still disabled.
+Prepare the environment and give me the exact directory and command to run privately (pnpm setup:cloudflare on Cloudflare). I choose the admin email and password. Explain the free AgentMail option without a custom domain. I handle sender verification privately. Never inspect my inbox or secret files, or ask me to paste credentials or codes into chat.
 
-In this app, install the OpenGateway reporting skill and add a reminder
-to the project's agent instructions. Inventory all server-side AI calls,
-including jobs, streams and fallbacks. Keep provider URLs, models, keys
-and behavior unchanged. Reuse one background reporting helper. Start
-with one feature, then cover the remaining paths. Use stable feature
-names, actual provider IDs (e.g. openrouter or zenmux), returned models,
-usage and reliable USD costs. Keep prompts, responses and secrets out.
-Retry reports with the same ID. Never report a routed request twice.
+Check /healthz and give me the exact /admin link. Guide me through signing in, checking email recovery and setting up alerts. Tell me what remains disabled. In Apps, reuse the app’s existing reporting setup or guide me through creating a reporting key. I store OPENGATEWAY_URL (HTTPS origin only) and OPENGATEWAY_REPORT_KEY on the app server without showing you the key.
 
-Test with mocks, including failed delivery and duplicate retries. Verify
-one approved real request under Calls and Overview. Summarize coverage,
-pricing gaps, missing usage, checks and rollback. Give me the dashboard
-link. Keep any link inside my app restricted to authorized staff.
+Install the OpenGateway reporting skill in this project and add a reminder to its agent instructions. Inventory server-side AI calls, including background jobs, streams, retries and fallbacks. Keep provider URLs, keys, models and behavior unchanged. Use one shared background reporter. Start with one feature, then cover the remaining paths.
+
+Choose stable, descriptive feature names for each operation. Show me the mapping from code paths to dashboard names. Report the actual provider, returned model, usage, latency, status and reliable USD cost when available. Keep estimates distinct and missing costs unknown. Exclude prompts, responses, personal data and secrets.
+
+Send one report per observable provider attempt. Reuse the same request_id when retrying delivery. Never add a report for a call already routed through OpenGateway. Reporting failures must not interrupt AI calls.
+
+Test with mocks, including streaming, failed delivery and duplicate retries. With my approval, verify one real call in Calls and Overview. Summarize coverage, missing usage, pricing gaps, tests and rollback. Give me the dashboard link and restrict any in-app link to authorized staff.
 ```
 
 ## 1. Install OpenGateway

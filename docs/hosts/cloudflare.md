@@ -6,7 +6,7 @@ Already have a Worker? [Update it in place](../operating.md#cloudflare-workers) 
 
 ## Guided install
 
-For a **new** Worker, use Node 22+, pnpm and a Cloudflare account. From the repository root run
+For a **new** Worker, use Node.js 22.23.4, pnpm 11.1.2 and a Cloudflare account. From the repository root run
 
 ```sh
 pnpm install
@@ -31,7 +31,7 @@ If Wrangler cannot manage sending or destinations, use Cloudflare’s dashboard 
 ## What you need
 
 - A Cloudflare account. The free plan is enough to try it. See the limits below before you rely on it.
-- Node 22 or newer and pnpm. Check with `node --version` and `pnpm --version`.
+- Node.js 22.23.4 and pnpm 11.1.2 are a tested combination. Check with `node --version` and `pnpm --version`.
 - The repository on your machine, with its packages installed:
 
   ```
