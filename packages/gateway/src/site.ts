@@ -1,5 +1,5 @@
 // What an admin sets on the Settings page: the dashboard address, the email service, and single sign-on.
-// A value set on the server (PUBLIC_URL, RESEND_API_KEY, OIDC_GOOGLE_CLIENT_ID, ...) always wins, so a
+// A value set on the server (PUBLIC_URL, RESEND_API_KEY, OIDC_GOOGLE_CLIENT_ID, ...) wins except for verified AgentMail replacements, so a
 // gateway set up by its hosting keeps working as before. Must not import anything Node-only: Workers run this.
 
 import { buildOidcClients } from './admin/oidc'
@@ -17,7 +17,7 @@ const SITE_CACHE_MS = 30_000
 
 export const SSO_PROVIDERS = ['google', 'microsoft', 'okta'] as const
 export type SsoProvider = (typeof SSO_PROVIDERS)[number]
-export type SiteSecretId = 'email' | `sso.${SsoProvider}`
+export type SiteSecretId = 'email' | 'email.override' | `sso.${SsoProvider}`
 
 /** What the server's own settings give. Each part is null or empty when the server does not set it. */
 export interface ServerSite {
@@ -87,7 +87,16 @@ export async function loadSite(deps: { db: Db; masterKey: MasterKey; fetch: type
 
   let email = server.email
   let emailFrom = server.emailFrom
-  if (!email) {
+  // Only the starter sender may be replaced from Settings. Keep credentials and metadata
+  // in one sealed row so concurrent readers never pair one provider's key with another.
+  if (email?.name === 'agentmail') {
+    const value = await readSiteSecret(db, masterKey, 'email.override')
+    if (value) {
+      const override: { service: SiteEmailService; from: string; key: string } = JSON.parse(value)
+      email = emailSenderFor(override.service, override.key, deps.fetch)
+      emailFrom = override.from
+    }
+  } else if (!email) {
     const saved = await getSetting(db, 'site.email')
     const key = saved ? await readSiteSecret(db, masterKey, 'email') : null
     if (saved && key) { email = emailSenderFor(saved.service, key, deps.fetch); emailFrom = saved.from }

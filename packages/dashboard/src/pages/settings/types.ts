@@ -6,6 +6,7 @@ export type SsoProvider = 'google' | 'microsoft' | 'okta'
 export interface AddressInfo { value: string | null; fromServer: boolean }
 
 export interface EmailInfo {
+  starter?: boolean
   /** Set by the hosting (RESEND_API_KEY and the like). The page cannot change it. */
   fromServer: boolean
   /** resend, postmark, smtp, ses, or null. */

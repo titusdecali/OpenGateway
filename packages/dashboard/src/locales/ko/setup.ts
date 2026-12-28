@@ -1,5 +1,15 @@
 // Korean for Settings, Sign in, the setup wizard, and the small shared components.
 export default {
+  'Use a verified Resend domain. The test address cannot reach your team.': 'Resend에서 인증한 도메인을 사용하세요. 테스트 주소로는 팀원에게 보낼 수 없습니다.',
+  '{current} stays active until you confirm the code sent through {next}.': '{next}에서 보낸 코드를 확인할 때까지 {current}을(를) 계속 사용합니다.',
+  'Check {email} for the latest code. It expires in 10 minutes.': '{email}에 도착한 최신 코드를 확인하세요. 10분 후 만료됩니다.',
+  'Verification code': '인증 코드',
+  'Switch to {service}': '{service}(으)로 변경',
+  'Send verification code': '인증 코드 보내기',
+  'AgentMail Free allows 100 sends a day across recovery codes, invitations and alerts. New accounts can reach 3 people in the first hour, 5 in the first day and 10 in the first week.': 'AgentMail 무료 플랜은 복구 코드, 초대, 알림을 합해 하루 100건을 보낼 수 있습니다. 새 계정의 수신자는 첫 1시간 3명, 첫날 5명, 첫 주 10명으로 제한됩니다.',
+  'Change the sender for everyone here. Your accounts, passwords and alert rules stay the same.': '여기에서 모든 사용자의 발송 서비스를 변경할 수 있습니다. 계정, 비밀번호, 알림 규칙은 유지됩니다.',
+  'Change email service': '이메일 서비스 변경',
+  'Return to AgentMail': 'AgentMail로 돌아가기',
   'Enter up to 20 active member emails, separated by commas.': '활성 회원의 이메일 주소를 쉼표로 구분하여 최대 20개 입력하세요.',
   'Set GW_OWNER_EMAIL to the first administrator’s email on your host.': '호스트에서 GW_OWNER_EMAIL에 첫 관리자의 이메일 주소를 입력하세요.',
   'Connect a sender on your host to verify the owner and enable password recovery.': '소유자 확인 및 비밀번호 복구를 위해 호스트에서 이메일 발송을 설정하세요.',

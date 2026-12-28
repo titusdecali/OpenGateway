@@ -8,7 +8,7 @@ import { toast } from '../../toast'
 import { SENDER_NAME, type EmailInfo, type EmailService } from './types'
 
 // The email service for alert emails and sign-in codes. One form: pick a service, paste its key, give a From
-// address. One button saves it and sends a test email to the signed-in admin, so they see it work right away.
+// address. For AgentMail installations verify the proposed sender before changing active settings.
 const props = defineProps<{ email: EmailInfo }>()
 const emit = defineEmits<{ changed: [] }>()
 
@@ -31,6 +31,10 @@ const key = ref('')
 const from = ref(props.email.from ?? '')
 const busy = ref(false)
 const testing = ref(false)
+const restoring = ref(false)
+const challenge = ref('')
+const code = ref('')
+const target = computed(() => restoring.value ? 'AgentMail' : SENDER_NAME[service.value] ?? service.value)
 // Removing asks once more, like every other remove on the dashboard.
 const confirmingRemove = ref(false)
 const error = ref<ApiError | null>(null)
@@ -45,7 +49,9 @@ const keyHint = computed(() => keepsKey.value
   ? t('Leave it empty to keep the saved key (ending {last4}).', { last4: props.email.keyLast4 ?? '' })
   : t('The gateway keeps it encrypted and never shows it again.'))
 const fromHint = computed(() => service.value === 'resend'
-  ? t('Use an address on a domain you added to Resend. To try it first, use onboarding@resend.dev. Resend then delivers only to the email of your Resend account.')
+  ? props.email.starter
+    ? t('Use a verified Resend domain. The test address cannot reach your team.')
+    : t('Use an address on a domain you added to Resend. To try it first, use onboarding@resend.dev. Resend then delivers only to the email of your Resend account.')
   : t('Use an address you confirmed in Postmark under Sender signatures.'))
 const keySteps = computed(() => service.value === 'resend'
   ? t('Sign in to Resend, press "Create API Key", and copy the key.')
@@ -55,19 +61,32 @@ const filled = computed(() => (key.value.trim() !== '' || keepsKey.value) && fro
 const serviceName = computed(() => SENDER_NAME[props.email.sender ?? ''] ?? props.email.sender ?? '')
 
 function onService(v: EmailService) {
+  if (service.value !== v) {
+    key.value = ''
+    error.value = null
+  }
   service.value = v
   missing.value.key = null
 }
 
 function onEdit() {
+  restoring.value = false
+  challenge.value = ''
+  sentTo.value = null
+  testError.value = null
   service.value = props.email.service ?? 'resend'
-  from.value = props.email.from ?? ''
+  from.value = props.email.starter ? '' : props.email.from ?? ''
   key.value = ''
   error.value = null
   editing.value = true
 }
 
 function onCancel() {
+  key.value = ''
+  code.value = ''
+  challenge.value = ''
+  restoring.value = false
+  error.value = null
   editing.value = false
 }
 
@@ -85,12 +104,46 @@ async function sendTest() {
   }
 }
 
+async function verifySwitch(resend = false) {
+  const confirming = !!challenge.value && !resend
+  if (confirming && !code.value.trim()) {
+    error.value = new ApiError(0, 'missing', t('Enter the code.'), '')
+    return
+  }
+  busy.value = true
+  error.value = null
+  try {
+    const candidate = restoring.value ? { service: 'agentmail' }
+      : { service: service.value, from: from.value.trim(), key: key.value.trim() }
+    const result = await api<{ to: string }>('/settings/email/switch', {
+      body: confirming ? { ...candidate, code: code.value.trim() } : candidate,
+    })
+    if (confirming) {
+      onCancel()
+      toast(t('Email service saved'))
+      emit('changed')
+    } else {
+      code.value = ''
+      challenge.value = result.to
+    }
+  } catch (e) {
+    error.value = e instanceof ApiError ? e : new ApiError(0, 'unknown', t('The email service was not saved.'), t('Try again.'))
+  } finally { busy.value = false }
+}
+
+function restore() {
+  onEdit()
+  restoring.value = true
+}
+
 async function onSave() {
+  if (restoring.value || challenge.value) return verifySwitch()
   missing.value = {
     key: key.value.trim() || keepsKey.value ? null : t('Paste the key.'),
     from: from.value.trim() ? null : t('Enter the From address.'),
   }
   if (missing.value.key || missing.value.from) return
+  if (props.email.starter) return verifySwitch()
   busy.value = true
   error.value = null
   try {
@@ -137,27 +190,38 @@ async function onRemove() {
 </script>
 
 <template>
-  <form v-if="editing && !email.fromServer" class="panel form" novalidate @submit.prevent="onSave">
-    <div class="field">
-      <span id="email-service-label" class="label">{{ t('Email service') }}</span>
-      <div class="segmented" role="group" aria-labelledby="email-service-label">
-        <button v-for="s in SERVICES" :key="s.value" type="button" :aria-pressed="service === s.value" @click="onService(s.value)">{{ s.label }}</button>
-      </div>
+  <form v-if="editing && (!email.fromServer || email.starter)" class="panel form" novalidate @submit.prevent="onSave">
+    <p v-if="email.starter" class="note">{{ t('{current} stays active until you confirm the code sent through {next}.', { current: serviceName, next: target }) }}</p>
+    <div v-if="challenge">
+      <p role="status">{{ t('Check {email} for the latest code. It expires in 10 minutes.', { email: challenge }) }}</p>
+      <GwField v-slot="{ id }" :label="t('Verification code')">
+        <input :id="id" v-model="code" class="input code" autocomplete="one-time-code" spellcheck="false">
+      </GwField>
     </div>
-    <p class="hint-line">
-      <a :href="KEY_PAGE[service]" target="_blank" rel="noopener noreferrer">{{ t('Get a key from {service}', { service: service === 'resend' ? 'Resend' : 'Postmark' }) }}</a>
-      <span class="muted">{{ keySteps }}</span>
-    </p>
-    <GwField v-slot="{ id, describedBy, invalid }" :label="t('Key')" :hint="keyHint" :error="missing.key">
-      <input :id="id" v-model="key" class="input code" type="password" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="invalid">
-    </GwField>
-    <GwField v-slot="{ id, describedBy, invalid }" :label="t('From address')" :hint="fromHint" :error="missing.from">
-      <input :id="id" v-model="from" class="input" type="email" inputmode="email" autocomplete="off" spellcheck="false" placeholder="alerts@yourcompany.com" :aria-describedby="describedBy" :aria-invalid="invalid">
-    </GwField>
+    <template v-else-if="!restoring">
+      <div class="field">
+        <span id="email-service-label" class="label">{{ t('Email service') }}</span>
+        <div class="segmented" role="group" aria-labelledby="email-service-label">
+          <button v-for="s in SERVICES" :key="s.value" type="button" :aria-pressed="service === s.value" @click="onService(s.value)">{{ s.label }}</button>
+        </div>
+      </div>
+      <p class="hint-line">
+        <a :href="KEY_PAGE[service]" target="_blank" rel="noopener noreferrer">{{ t('Get a key from {service}', { service: service === 'resend' ? 'Resend' : 'Postmark' }) }}</a>
+        <span class="muted">{{ keySteps }}</span>
+      </p>
+      <GwField v-slot="{ id, describedBy, invalid }" :label="t('Key')" :hint="keyHint" :error="missing.key">
+        <input :id="id" v-model="key" class="input code" type="password" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="invalid">
+      </GwField>
+      <GwField v-slot="{ id, describedBy, invalid }" :label="t('From address')" :hint="fromHint" :error="missing.from">
+        <input :id="id" v-model="from" class="input" type="email" inputmode="email" autocomplete="off" spellcheck="false" placeholder="alerts@yourcompany.com" :aria-describedby="describedBy" :aria-invalid="invalid">
+      </GwField>
+    </template>
     <p v-if="error" class="form-error" role="alert">{{ error.message }} <span>{{ error.fix }}</span></p>
     <div class="actions">
-      <GwButton :variant="filled ? 'primary' : 'outline'" type="submit" :busy="busy">{{ t('Save and send a test email') }}</GwButton>
-      <GwButton v-if="isSet" variant="ghost" @click="onCancel">{{ t('Cancel') }}</GwButton>
+      <GwButton v-if="email.starter" variant="primary" type="submit" :busy="busy">{{ challenge ? t('Switch to {service}', { service: target }) : t('Send verification code') }}</GwButton>
+      <GwButton v-if="challenge" variant="ghost" :disabled="busy" @click="verifySwitch(true)">{{ t('Send a new code') }}</GwButton>
+      <GwButton v-if="!email.starter" :variant="filled ? 'primary' : 'outline'" type="submit" :busy="busy">{{ t('Save and send a test email') }}</GwButton>
+      <GwButton v-if="isSet" :disabled="busy" variant="ghost" @click="onCancel">{{ t('Cancel') }}</GwButton>
     </div>
   </form>
 
@@ -178,9 +242,13 @@ async function onRemove() {
     </dl>
     <p v-if="sentTo" class="result ok" role="status">{{ t('Test submitted for {to}. Check your inbox and spam folder to confirm delivery.', { to: sentTo }) }}</p>
     <p v-else-if="testError" class="result bad" role="alert">{{ testError.message }} {{ testError.fix }}</p>
+    <p v-if="email.starter && email.sender === 'agentmail'" class="note">{{ t('AgentMail Free allows 100 sends a day across recovery codes, invitations and alerts. New accounts can reach 3 people in the first hour, 5 in the first day and 10 in the first week.') }}</p>
+    <p v-if="email.starter" class="note">{{ t('Change the sender for everyone here. Your accounts, passwords and alert rules stay the same.') }}</p>
     <p v-else-if="email.fromServer" class="note">{{ email.works ? t('Set by your hosting. Change it there.') : t('Set by your hosting, but the From address is missing there, so no email goes out.') }}</p>
     <div class="actions">
       <GwButton v-if="email.works" :busy="testing" @click="onTest">{{ t('Send a test email') }}</GwButton>
+      <GwButton v-if="email.starter" variant="outline" @click="onEdit">{{ t('Change email service') }}</GwButton>
+      <GwButton v-if="email.starter && email.sender !== 'agentmail'" variant="ghost" @click="restore">{{ t('Return to AgentMail') }}</GwButton>
       <GwButton v-if="!email.fromServer" variant="ghost" @click="onEdit">{{ t('Change') }}</GwButton>
       <GwButton v-if="!email.fromServer && !confirmingRemove" variant="danger" :disabled="busy" @click="onAskRemove">{{ t('Remove') }}</GwButton>
     </div>

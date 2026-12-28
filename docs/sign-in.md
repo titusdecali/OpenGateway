@@ -12,6 +12,8 @@ Open your gateway address followed by `/admin`. A dashboard password is separate
 | **Forgot your password** | Select **Sign in with an email code**. Enter the newest code within 10 minutes. Once signed in, open **Your account → Password** within 10 minutes of that sign-in to replace the password without the old one. |
 | **Helping someone as an admin** | Check their account is enabled, the email address is correct and email delivery works. Admins can resend an invitation, but cannot view or directly reset another person’s password. The user completes recovery. |
 
+**Using AgentMail?** Recovery codes, invites and alerts share a daily limit. If you still have a password or active admin session, you can [verify and switch senders](email.md#change-email-service-in-settings) even if the starter cannot deliver mail.
+
 **No email arrived?** Check spam and ask the operator to [verify delivery](email.md). If sending fails, fix the sender and request a new code. Never share a code.
 
 A password change ends other dashboard sessions. It does not rotate app access keys. If you suspect an app key leaked, revoke it separately.

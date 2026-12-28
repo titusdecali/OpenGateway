@@ -20,7 +20,7 @@ export interface SessionRow { id_hash: string; user_id: string; created_at: numb
 export interface LoginCodeRow {
   code_hash: string; email: string
   // invite_resend: a marker row that caps "email the invite again" to once a minute per person.
-  purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try' | 'cli_start' | 'invite_resend'
+  purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try' | 'cli_start' | 'invite_resend' | 'sender_change'
   data: string | null; created_at: number; expires_at: number; used_at: number | null
 }
 export interface LocalUsageRow {

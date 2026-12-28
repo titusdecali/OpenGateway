@@ -49,6 +49,10 @@ and Send setup code. I enter the emailed code and password privately.
 If a fresh install shows Sign in, stop and verify ownership. Keep my
 session open while I verify email sign-in in a private window. Explain
 how to change a forgotten password and set an alert for active members.
+If using AgentMail, show me Settings → Email → Change email service.
+Explain when to switch to Resend or Postmark, how to verify the new
+sender before switching and how to return to AgentMail. Keep my starter
+credentials on the host. Do not switch services as part of this tour.
 Flag any unverified delivery before shared use.
 
 Help me add a provider, choose a priced model and name one feature.

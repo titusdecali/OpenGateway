@@ -15,14 +15,16 @@ const owner = { email: 'owner@example.com', name: 'Owner', password: 'correct ho
 const RESEND_KEY = 're_test_key_1234567890abcd'
 
 /** A gateway with no server settings, claimed by its owner. Every outgoing call is recorded. */
-async function claimed(opts: { resendStatus?: number } = {}) {
+async function claimed(opts: { resendStatus?: number; starter?: (text: string) => void } = {}) {
   const calls: { url: string; body: any; auth: string | null }[] = []
   const fakeFetch = (async (url: string, init: RequestInit) => {
     calls.push({ url: String(url), body: JSON.parse(String(init.body)), auth: new Headers(init.headers).get('authorization') })
     return new Response('{}', { status: opts.resendStatus ?? 200 })
   }) as unknown as typeof fetch
   const { deps } = await makeDeps(fakeFetch)
-  deps.site = siteSource({ publicUrl: null, email: null, emailFrom: null, oidc: {} })
+  deps.site = siteSource({ publicUrl: null, oidc: {},
+    email: opts.starter ? { name: 'agentmail', async send(m) { opts.starter!(m.text) } } : null,
+    emailFrom: opts.starter ? 'starter@agentmail.to' : null })
   await ensureInstance(deps.db, deps.now())
   const admin = client(deps, { origin: ORIGIN })
   expect((await admin.post('/setup', { ...owner, code: localSetupKey(deps) })).status).toBe(200)
@@ -170,4 +172,35 @@ test('owner can recover through a newly connected sender and replace the passwor
   expect((await fresh().post('/signin/code', { email, code })).status).toBe(403)
   expect((await fresh().post('/signin/password', { email, password: owner.password })).status).not.toBe(200)
   expect((await fresh().post('/signin/password', { email, password })).status).toBe(200)
+})
+
+test('AgentMail stays active until a matching inbox code authorizes a switch or restoration', async () => {
+  const sent: string[] = []
+  const { admin, calls } = await claimed({ starter: text => sent.push(text) })
+  const route = '/settings/email/switch'
+  const proposed = { service: 'resend', from: 'notify@example.org', key: RESEND_KEY }
+  const active = async () => (await (await admin.get('/settings')).json() as any).email
+  expect((await admin.post(route, { ...proposed, from: 'OpenGateway <onboarding@resend.dev>' })).status).toBe(400)
+  expect((await admin.post(route, proposed)).status).toBe(200)
+  expect(calls[0]!.body.to).toEqual([owner.email])
+  const code = codeIn(calls[0]!.body.text)
+  expect((await admin.post(route, { ...proposed, key: 'changed', code })).status).toBe(403)
+  expect((await active()).sender).toBe('agentmail')
+  expect((await admin.post(route, { ...proposed, code })).status).toBe(200)
+  expect((await admin.post(route, { ...proposed, code })).status).toBe(403)
+  expect(await active()).toMatchObject({ sender: 'resend', from: proposed.from, starter: true })
+  expect(JSON.stringify(await active())).not.toContain(RESEND_KEY)
+  expect((await admin.del('/settings/email')).status).toBe(409)
+  await admin.post('/settings/email/test')
+  expect(calls[1]!.url).toContain('api.resend.com')
+  expect((await admin.post(route, { service: 'agentmail' })).status).toBe(200)
+  expect((await active()).sender).toBe('resend')
+  expect((await admin.post(route, { service: 'agentmail', code: codeIn(sent[0]!) })).status).toBe(200)
+  expect((await active()).sender).toBe('agentmail')
+})
+
+test('provider rejection cannot displace the starter sender', async () => {
+  const { deps, admin } = await claimed({ resendStatus: 403, starter: () => {} })
+  expect((await admin.post('/settings/email/switch', { service: 'resend', from: 'notify@example.org', key: RESEND_KEY })).ok).toBe(false)
+  expect((await deps.site!.get(deps)).email?.name).toBe('agentmail')
 })

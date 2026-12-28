@@ -17,6 +17,23 @@ If you stopped after creating D1, use `pnpm exec wrangler deploy --config .wrang
 
 **Limits** — [Free accounts](https://docs.agentmail.to/knowledge-base/rate-limits) allow 100 sends a day. [Newly verified accounts](https://docs.agentmail.to/api-reference/agent/verify) initially allow 3 distinct recipients in the first hour, 5 in the first day and 10 in the first week. Include the owner in those counts. Recovery, invitations and alerts share the allowance. For larger teams or stricter data requirements, choose another sender before signup. Never depend on the last available send for recovery.
 
+## Change email service in Settings
+
+Start with AgentMail for sign-in codes and the first spending alerts. **Switch before you reach the daily allowance** or invite more people than the new-account limits allow. If the allowance runs out, recovery emails and alerts can both stop until it resets. Keep a working admin password.
+
+![Settings showing the AgentMail starter sender and its limits](screenshots/email-starter.jpg)
+
+1. Sign in as an admin. Open **Settings → Email → Change email service**.
+2. Choose **Resend** or **Postmark**. Follow the key link, paste your sending key privately and enter a From address approved by that service. Use a verified domain for Resend team delivery. OpenGateway blocks [Resend’s test sender](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain) during the switch because it can only reach the Resend account owner.
+3. Select **Send verification code**. OpenGateway sends a code through the proposed sender to **your signed-in admin inbox**. The existing service remains active. If nothing arrives, check spam and the provider’s sender and recipient restrictions. Cancel to correct the settings.
+4. Enter the latest code within 10 minutes and select **Switch to Resend** or **Switch to Postmark**. Other running copies can take up to 30 seconds to pick up the change. Keep your admin session open and check sign-in from a private window. Confirm a teammate can receive mail before relying on team alerts.
+
+![Postmark selected, with the key hidden and the verification button visible](screenshots/email-switch.jpg)
+
+This changes delivery for the entire gateway. Passwords, users, app keys, spending history and alert rules stay in place. Keep the original AgentMail settings on the host. To go back, select **Return to AgentMail**, request a code and confirm it. That removes the saved replacement from OpenGateway. Revoke any unused provider key at its source.
+
+**No Change email service button?** Other host-managed senders, including native Cloudflare Email, SMTP and SES, are managed on the host. An existing AgentMail installation may need an [OpenGateway update](operating.md#upgrade-an-existing-installation). You do not need to reinstall or create a new database.
+
 ## Other delivery options
 
 | What you already have | What to do |
@@ -44,7 +61,7 @@ Add **one** delivery method. Use the provider’s secret input on hosted platfor
 - **Postmark** — [Confirm a sender signature](https://postmarkapp.com/support/article/adding-sender-signatures) and set `POSTMARK_SERVER_TOKEN`.
 - **Amazon SES** — Use a verified sender and the [SES region and credentials](configuration.md). Check recipient restrictions if your account is sandboxed.
 
-Restart or redeploy. On an existing gateway, preserve the database, encryption key and host configuration. An admin can also configure Resend or Postmark in **Settings → Email** when the host does not already supply a sender. Changing `GW_OWNER_EMAIL` does not transfer an existing account.
+Restart or redeploy. On an existing gateway, preserve the database, encryption key and host configuration. An admin can also configure Resend or Postmark in **Settings → Email** when using the AgentMail starter or when the host does not already supply a sender. Changing `GW_OWNER_EMAIL` does not transfer an existing account.
 
 ## Verify it works
 

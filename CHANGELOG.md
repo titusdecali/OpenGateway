@@ -8,6 +8,8 @@ Tested with a local fake provider. No real model has written a report yet.
 
 ### Added
 
+- Admins using the AgentMail starter can verify and switch to Resend or Postmark from Settings and return to AgentMail without redeploying.
+
 - Guided setup offers a free AgentMail sender without DNS or native Cloudflare sending on an owned domain.
 - First owners can configure and test recovery email during onboarding. The setup guide now has separate installation and app integration prompts.
 

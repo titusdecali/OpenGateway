@@ -31,7 +31,7 @@ Only `DATABASE_URL` and `GW_MASTER_KEY` are required.
 | `GW_OLD_MASTER_KEY` | only when rotating | The old master key value, used only by the rotate command. Remove it afterwards. |
 | `GW_DEV_FAKE_PROVIDER` | never in production | `1` adds a fake provider for local trials. The server prints a warning. |
 
-Set the owner inbox and [one sender](email.md) before creating a hosted account. Host variables take precedence over Settings. Saved dashboard secrets are encrypted with the master key.
+Set the owner inbox and [one sender](email.md) before creating a hosted account. Host variables take precedence over Settings except for a [verified replacement for the AgentMail starter](email.md#change-email-service-in-settings). Saved dashboard secrets are encrypted with the master key.
 
 Email sender order, when more than one is set: AgentMail, Resend, Postmark, SMTP, SES. Only the first one found is used. If a sender is set but `EMAIL_FROM` is not, the server prints a warning and alerts are recorded without email.
 

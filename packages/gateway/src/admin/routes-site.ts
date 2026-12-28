@@ -6,13 +6,16 @@ import { fail } from '../errors'
 import { MIN_RETENTION_DAYS } from '../jobs'
 import type { Deps } from '../pipeline'
 import { getSetting, setSetting, type SiteEmailService, type SiteSso } from '../settings'
-import { deleteSiteSecret, originOf, readSiteSecret, saveSiteSecret, siteSecretHints, SSO_PROVIDERS, type ServerSite, type SsoProvider } from '../site'
+import { hashToken } from '../tokens'
+import { countWrongTries, noteWrongTry, MAX_WRONG_TRIES, SIGNIN_CODE_TTL_MS } from './signin'
+import { normalizeCode, randomCode } from './session'
+import { emailSenderFor, deleteSiteSecret, originOf, readSiteSecret, saveSiteSecret, siteSecretHints, SSO_PROVIDERS, type ServerSite, type SsoProvider } from '../site'
 import type { AdminApp } from './app'
 import { oidcRedirectUri } from './oidc'
 import { readBody, requireRole } from './session'
 
 // The Settings page: the dashboard address, the email service, and single sign-on. No route returns a secret,
-// only its last four characters. A value set on the server wins and cannot be changed here.
+// only its last four characters. Host settings are locked except for verified AgentMail replacements.
 
 const SERVICE_NAME: Record<string, string> = { agentmail: 'AgentMail', resend: 'Resend', postmark: 'Postmark', cloudflare: 'Cloudflare', ses: 'Amazon SES', smtp: 'SMTP' }
 const SSO_NAME: Record<SsoProvider, string> = { google: 'Google', microsoft: 'Microsoft', okta: 'Okta' }
@@ -80,7 +83,9 @@ export function siteRoutes(deps: Deps) {
         retentionDays: await getSetting(deps.db, 'logs.retention_days'),
         minRetentionDays: MIN_RETENTION_DAYS,
         address: { value: address, fromServer: srv.publicUrl !== null },
-        email: srv.email
+        email: srv.email?.name === 'agentmail'
+          ? { starter: true, fromServer: true, sender: deps.email?.name, from: deps.emailFrom, service: null, keyLast4: null, works: !!deps.emailFrom }
+          : srv.email
           ? { fromServer: true, sender: srv.email.name, from: srv.emailFrom, service: null, keyLast4: null, works: srv.emailFrom !== null }
           : { fromServer: false, sender: savedEmail?.service ?? null, from: savedEmail?.from ?? null, service: savedEmail?.service ?? null, keyLast4: savedEmail ? hints.email ?? null : null, works: deps.email !== null && deps.emailFrom !== null },
         sso: SSO_PROVIDERS.map((p) => {
@@ -107,6 +112,65 @@ export function siteRoutes(deps: Deps) {
       await setSetting(deps.db, 'site.address', address, deps.now())
       await reload()
       return c.json({ ok: true, address })
+    })
+
+    // Test the candidate without saving it. Only the signed-in admin's inbox can authorize the switch.
+    app.post('/settings/email/switch', admin, async (c) => {
+      const host = server()
+      if (host.email?.name !== 'agentmail' || !deps.site) throw setOnServer('The email service')
+      const body = await readBody(c, z.union([
+        z.strictObject({ service: z.literal('agentmail'), code: z.string().max(20).optional() }),
+        z.strictObject({ service: z.enum(['resend', 'postmark']), from: z.string().trim().max(MAX_ID_LENGTH),
+          key: secret.min(1), code: z.string().max(20).optional() }),
+      ]))
+      const to = c.get('user').email
+      const from = body.service === 'agentmail' ? host.emailFrom : body.from
+      if (!from || !EMAIL_FROM_FORM.test(from)) throw fail('invalid_input', 'Check the From address.', 'Use a verified sender address.')
+      const service = SERVICE_NAME[body.service]!
+      if (body.service === 'resend' && /@resend\.dev>?$/i.test(from)) {
+        throw fail('invalid_input', 'The Resend test sender can only reach its account owner.', 'Use an address on a verified domain so members can receive recovery codes and alerts.')
+      }
+      const candidate = body.service === 'agentmail' ? host.email : emailSenderFor(body.service, body.key, deps.fetch)
+      const settings = JSON.stringify({ key: body.service === 'agentmail' ? null : body.key, from, service: body.service })
+      const digest = (code: string) => hashToken(JSON.stringify(['sender_change', to, settings, normalizeCode(code)]))
+      const now = deps.now()
+      const limitKey = 'sender_change:' + to
+      if (await countWrongTries(deps, limitKey) >= MAX_WRONG_TRIES) {
+        throw fail('rate_limited', 'Too many incorrect codes.', 'Wait ten minutes and try again.')
+      }
+      if (!body.code) {
+        const recent = await deps.db.selectFrom('login_codes').select('created_at').where('purpose', '=', 'sender_change')
+          .where('email', '=', to).where('created_at', '>', now - SIGNIN_CODE_TTL_MS).execute()
+        if (recent.length >= 5) throw fail('rate_limited', 'Too many verification emails.', 'Wait ten minutes and try again.')
+        const code = randomCode()
+        const shown = code.slice(0, 4) + '-' + code.slice(4)
+        const hash = await digest(code)
+        await deps.db.insertInto('login_codes').values({ code_hash: hash, email: to, purpose: 'sender_change', data: null,
+          created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: now }).execute()
+        try {
+          await candidate.send({ from, to: [to], subject: '[OpenGateway] Confirm email service change',
+            ...renderEmail({ kicker: 'EMAIL SETTINGS', title: 'Confirm ' + service, blocks: [
+              { kind: 'code', value: shown }, { kind: 'note', text: `Your verification code is ${shown}. Enter it in Settings within 10 minutes to switch recovery and alerts to ${service}.` }],
+              footer: { host: null, recipient: to, reason: 'Never share this code. Ignore this message if you did not request a change.' } }) })
+        } catch (e) {
+          const advice = testEmailAdvice(service, e)
+          throw fail('email_failed', advice.message, advice.fix)
+        }
+        await deps.db.updateTable('login_codes').set({ used_at: now }).where('purpose', '=', 'sender_change')
+          .where('email', '=', to).where('used_at', 'is', null).execute()
+        await deps.db.updateTable('login_codes').set({ used_at: null }).where('code_hash', '=', hash).execute()
+        return c.json({ to })
+      }
+      const result = await deps.db.updateTable('login_codes').set({ used_at: now }).where('purpose', '=', 'sender_change')
+        .where('code_hash', '=', await digest(body.code)).where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst()
+      if (!Number(result.numUpdatedRows)) {
+        await noteWrongTry(deps, limitKey)
+        throw fail('forbidden', 'Invalid or expired verification code.', 'Check the latest email or request a new code.')
+      }
+      if (body.service === 'agentmail') await deleteSiteSecret(deps.db, 'email.override')
+      else await saveSiteSecret(deps.db, deps.masterKey, 'email.override', settings, now)
+      await reload()
+      return c.json({ ok: true })
     })
 
     app.put('/settings/email', admin, async (c) => {

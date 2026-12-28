@@ -132,6 +132,10 @@ Save the **access key** immediately. It appears once. Keep the **gateway address
 
 ### 6. Set up email
 
+**Starting with AgentMail?** The same sender handles invitations, recovery codes and spending alerts. To reset a forgotten password, sign in with an email code and open **Your account → Password** within 10 minutes.
+
+Before reaching the free limit, an admin can [switch to Resend or Postmark](docs/email.md#change-email-service-in-settings) under **Settings → Email → Change email service**. The current sender stays active until the admin receives and confirms a code through the new service. No redeploy is needed.
+
 Before inviting anyone, verify that your sender allows delivery to teammates. With native Cloudflare sending on Workers Free, verify each recipient in Cloudflare first. [Check provider requirements](docs/email.md).
 
 Use **Alerts and limits → New alert** to choose a threshold, period and active members. A test email does not create a rule.
@@ -329,7 +333,7 @@ A call comes in with a token, a namespace, and a tier. The gateway checks the to
 | The Docker setup, step by step | Four-step setup passed on a clean local Docker installation with Postgres and simulated responses. Verified limit retry, six calls, incomplete costs and restart persistence. |
 | An alert email through SMTP to Mailpit | Run |
 | The Vercel bundle under Node against a local Postgres | Run. The Vercel build, rewrite rule, and cron call were not tried on Vercel. |
-| Cloudflare Workers with D1 | A real deploy with no secret set, the setup in the browser, the database setup, and the scheduled jobs: run. The Deploy to Cloudflare button's own GitHub step failed with an error on Cloudflare's side, so the button is not proven end to end yet. |
+| Cloudflare Workers with D1 | Earlier deploy with no secret set, the setup in the browser, the database setup, and the scheduled jobs: run. The Deploy to Cloudflare button's own GitHub step failed with an error on Cloudflare's side, so the button is not proven end to end yet. |
 | OpenRouter | Run on free models: the model list, a plain and a streamed call, token counts and the log rows (`scripts/real-run.mjs`). A paid model's cost is not checked yet. |
 | OpenAI, Anthropic, Google, ZenMux | **Not run.** Adapters were built from the providers' documentation and recorded answer shapes. |
 | Sign-in with Google, Microsoft, or Okta | **Not run** |
