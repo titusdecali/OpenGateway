@@ -1,5 +1,7 @@
 # Deploy on Azure (Container Apps)
 
+For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+
 Container Apps runs the image. Azure Database for PostgreSQL holds the data.
 
 ## What you need
@@ -42,10 +44,9 @@ Container Apps secrets (or Key Vault references). Not in the image, and not as p
 
 ```
 curl https://<your address>/healthz
-az containerapp logs show --name ai-gateway --resource-group <group> | grep "Setup code"
 ```
 
-Expected: `{"ok":true}`, then the setup code line. Open `/admin` and use it.
+Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
 
 ## Not run here
 

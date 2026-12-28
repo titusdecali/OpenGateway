@@ -8,6 +8,9 @@ Tested with a local fake provider. No real model has written a report yet.
 
 ### Added
 
+- Guided setup offers a free AgentMail sender without DNS or native Cloudflare sending on an owned domain.
+- First owners can configure and test recovery email during onboarding. The setup guide now has separate installation and app integration prompts.
+
 - **Spend by app and model.** Expand each app, provider and model combination to see token counts and reported or estimated USD. Open the matching calls for the same time range.
 
 - **Overview: vs previous.** Totals show the change against the range just before. Highlight cards name the largest changes.
@@ -19,7 +22,9 @@ Tested with a local fake provider. No real model has written a report yet.
 
 ### Changed
 
-- **First installation.** The first administrator needs the one-time setup code from the private gateway log. Setup verifies the requested spending limit before issuing the app key.
+- If a configured email service rejects a sign-in message, the gateway invalidates the code without logging it. Fix the sender and request a new code. Installations without an email service still print codes in private logs.
+
+- **First installation.** Hosted signup requires a verified owner inbox. Existing installations without a sender must restore delivery for email recovery. Alert recipients must be active members.
 - **Cost reporting.** Clients of `/v1/run` should accept null cost fields for unknown charges and `partial` for incomplete estimates. Unknown costs export as blank CSV cells. Existing records are unchanged.
 - **Integration.** Examples use the server's `GW_TOKEN` and identify the app for shared keys. The TypeScript SDK ships compiled JavaScript. Automatic client retries are disabled by default.
 

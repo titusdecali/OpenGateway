@@ -1,5 +1,7 @@
 # Deploy on Google Cloud (Cloud Run, with Cloud SQL)
 
+For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+
 Cloud Run runs the image. Cloud SQL holds the data. Cloud Scheduler runs the jobs.
 
 ## What you need
@@ -64,10 +66,9 @@ Secret Manager, passed to Cloud Run with `--set-secrets`.
 
 ```
 curl https://<your address>/healthz
-gcloud run services logs read ai-gateway --region <region> | grep "Setup code"
 ```
 
-Expected: `{"ok":true}`, then the setup code line. Open `/admin` and use it.
+Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
 
 ## Not run here
 

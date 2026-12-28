@@ -1,3 +1,4 @@
+import { activeRecipients } from '../alerts/evaluate'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { createAlertRule, deleteAlertRule, setUnusualSettings, updateAlertRule } from '../alerts/rules'
@@ -41,7 +42,7 @@ const alertFields = {
   metric: z.enum(['spend', 'calls']),
   window: z.enum(['hour', 'day', 'month']),
   threshold: z.number(),
-  recipients: z.array(z.string()),
+  recipients: z.array(z.string().max(200)).max(20),
   notifyOwner: z.boolean(),
   enabled: z.boolean().optional(),
 }
@@ -233,14 +234,22 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
       return c.json({ rules, keyLimits })
     })
 
-    app.post('/alert-rules', admin, async (c) => {
+    async function checkRecipients(addresses?: string[]) {
+    if (addresses && (await activeRecipients(deps.db, addresses)).length !== addresses.length) {
+      throw fail('invalid_input', 'Alerts can only go to active members.', 'Check the addresses or add members under Access → People.')
+    }
+  }
+
+  app.post('/alert-rules', admin, async (c) => {
       const body = await readBody(c, z.strictObject(alertFields))
-      return c.json({ ok: true, id: await createAlertRule(deps.db, body, deps.now()) })
+      await checkRecipients(body.recipients)
+    return c.json({ ok: true, id: await createAlertRule(deps.db, body, deps.now()) })
     })
 
     app.patch('/alert-rules/:id', admin, async (c) => {
       const body = await readBody(c, z.strictObject(alertFields).partial())
-      await updateAlertRule(deps.db, c.req.param('id'), body as Parameters<typeof updateAlertRule>[2])
+      await checkRecipients(body.recipients)
+    await updateAlertRule(deps.db, c.req.param('id'), body as Parameters<typeof updateAlertRule>[2])
       return c.json({ ok: true })
     })
 

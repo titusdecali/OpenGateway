@@ -1,3 +1,4 @@
+import { addUser } from './admin-helpers'
 import { expect, test } from 'vitest'
 import { ALERT_EMAIL_COOLDOWN_MS, evaluateRules, MAX_EMAILS_PER_RULE_PER_RUN } from '../src/alerts/evaluate'
 import { alertEmail, money } from '../src/alerts/message'
@@ -33,6 +34,7 @@ const events = (deps: Deps) => deps.db.selectFrom('alert_events').selectAll().or
 const setup = async () => {
   const ctx = await makeDeps()
   await seed(ctx.deps)
+  await addUser(ctx.deps, 'boss', 'viewer')
   const mail = withEmail(ctx.deps)
   return { ...ctx, mail }
 }
@@ -561,4 +563,13 @@ test('a sender that keeps failing leaves one breach event, updated on each run',
   const after = await events(deps)
   expect(after).toHaveLength(1)
   expect(after[0]).toMatchObject({ kind: 'breach', emailed: 1, email_error: null })
+})
+
+test('explicit alert addresses lose access when disabled, even in older rules', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ recipients: ['boss@example.com', 'outside@example.com', 'ada@example.com'] }), T0)
+  await deps.db.updateTable('users').set({ disabled_at: T0 }).where('id', '=', 'boss').execute()
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  expect(mail.sent.map(m => m.to)).toEqual([['ada@example.com']])
 })

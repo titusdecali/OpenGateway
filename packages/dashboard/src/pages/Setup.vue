@@ -7,6 +7,7 @@ import GwShell from '../components/GwShell.vue'
 import { t } from '../i18n'
 import { currentState, session } from '../session'
 import { loadSetupInput, setupProgress, type SetupInput, type SetupStep, type StepId } from '../setup-state'
+import SetupEmail from './setup/SetupEmail.vue'
 import StepApp from './setup/StepApp.vue'
 import StepClaim from './setup/StepClaim.vue'
 import StepKey from './setup/StepKey.vue'
@@ -194,6 +195,7 @@ onMounted(load)
               <StepModels v-else-if="s.id === 'models'" :keys="input.keys" :models="input.models" @changed="onModelsChangedEvent" />
               <StepApp v-else-if="s.id === 'app' && state?.user" :namespaces="input.namespaces" :tokens="input.tokens" :user="state.user" :done="s.status === 'done'" @done="onAppDone" />
             </div>
+            <SetupEmail v-if="s.id === 'claim' && s.status === 'done' && isAdmin" class="step-summary" />
           </li>
           <template v-if="loading && !progress">
             <li v-for="i in 4" :key="i" class="step" data-status="locked">
@@ -208,10 +210,9 @@ onMounted(load)
       </section>
 
       <aside v-if="showFacts" class="facts">
-          <h2>{{ t('Where is the setup code?') }}</h2>
-          <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
-          <p>{{ t('On Cloudflare: Workers & Pages, then your Worker, then Logs.') }} {{ t('On Docker:') }} <span class="mono nowrap">docker compose logs gateway</span>.</p>
-          <p class="muted">{{ t('Use the latest code. It works once for 24 hours. Keep it private.') }}</p>
+          <h2>{{ t('Who can create the first account?') }}</h2>
+          <p v-if="state?.setupMode === 'local'">{{ t('This private trial uses the local setup key. Email recovery requires a sender.') }}</p>
+          <p v-else>{{ t('Use the email address set by the installer. The code goes only to that inbox and confirms you can receive password recovery emails.') }}</p>
       </aside>
     </div>
   </GwShell>

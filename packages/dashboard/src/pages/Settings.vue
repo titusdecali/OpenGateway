@@ -92,7 +92,7 @@ const finding = computed(() => {
   if (!d) return t('Email, sign-in, log retention and the dashboard address for this gateway.')
   const days = count(d.retentionDays)
   return d.email.works
-    ? t('Alert emails go out through {sender}. Call logs are kept {days} days.', { sender: senderText.value, days })
+    ? t('Email is configured through {sender}. Call logs are kept {days} days.', { sender: senderText.value, days })
     : t('Alert emails are not sent. Call logs are kept {days} days.', { days })
 })
 
@@ -207,7 +207,7 @@ function onRetry() {
         <section class="settings-row" aria-labelledby="s-email">
           <div class="label-col">
             <h2 id="s-email">{{ t('Email') }}</h2>
-            <p>{{ t('Alert emails and sign-in codes go out through an email service. Without one, alerts show only on the Alerts page.') }}</p>
+            <p>{{ t('Test delivery before relying on recovery codes or alerts.') }}</p>
           </div>
           <div v-if="loading || !data" class="panel kv"><span class="skeleton line" /></div>
           <EmailPanel v-else :email="data.email" @changed="onChanged" />

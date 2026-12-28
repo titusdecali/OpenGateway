@@ -1,5 +1,7 @@
 # Deploy on Railway
 
+For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+
 Railway builds the repository's Dockerfile and runs it next to a Railway Postgres database.
 
 ## What you need
@@ -37,7 +39,7 @@ In the service's Variables. Railway keeps them encrypted and does not show them 
 curl https://your-service.up.railway.app/healthz
 ```
 
-Expected: `{"ok":true}`. In the service's **Deploy logs**, find the line `Setup code: ...`. Open `/admin` and use the code.
+Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
 
 ## Not run here
 

@@ -1,24 +1,30 @@
 # Signing in to the dashboard and the admin API
 
-For whoever sets up sign-in for a team. People sign in to the dashboard at `/admin` three ways: email and password, an email code, and single sign-on with Google, Microsoft, or Okta. The first admin is made on the setup page: use the one-time code from the private server log. A person can sign in only if an admin has added them first.
+## Sign-in help
+
+Open your gateway address followed by `/admin`. A dashboard password is separate from the app access key and the provider key.
+
+| Situation | What to do |
+| --- | --- |
+| **First owner** | Select **Send setup code**. Use the owner inbox configured on the host. Save your password before creating the account. |
+| **Invited teammate** | Use the email address your admin added. Choose **No password yet, or forgot it? Sign in with an email code** or your configured single sign-on provider. Set a password under **Your account → Password** if needed. |
+| **Change a known password** | Open your name in the sidebar → **Your account → Password**. Enter your current password and a new unique password of 10–200 characters. |
+| **Forgot your password** | Select **Sign in with an email code**. Enter the newest code within 10 minutes. Once signed in, open **Your account → Password** within 10 minutes of that sign-in to replace the password without the old one. |
+| **Helping someone as an admin** | Check their account is enabled, the email address is correct and email delivery works. Admins can resend an invitation, but cannot view or directly reset another person’s password. The user completes recovery. |
+
+**No email arrived?** Check spam and ask the operator to [verify delivery](email.md). If sending fails, fix the sender and request a new code. Never share a code.
+
+A password change ends other dashboard sessions. It does not rotate app access keys. If you suspect an app key leaked, revoke it separately.
 
 A sign-in gives a session that lasts 12 hours. The session is not extended. A browser holds it in the cookie `gw_session` (HttpOnly, SameSite Lax, and Secure when `PUBLIC_URL` starts with `https://`). The gateway stores only a hash of the session value. Turning a user off, or changing their role, ends their sessions at once.
 
 ## The first admin
 
-When no user exists, the gateway prints a one-time code in its private server log.
+Before signup, [set the owner address and sender](email.md). Select **Send setup code** at `/admin`. The code goes only to that inbox, works once and expires in 10 minutes. Enter the same email, your name, password and code. Wait one minute between requests. Use the newest code. After five wrong attempts, wait 10 minutes before requesting another. Setup closes when the first account exists.
 
-```
-Setup code: ABCD-EFGH (open https://gateway.example.com/admin to finish setup)
-```
+## Confirm recovery before inviting anyone
 
-Find it in the server log. With Docker Compose: `docker compose logs gateway | grep "Setup code"`.
-
-1. Open `/admin`. The page asks for the code, an email address, a name and a password of at least 10 characters.
-2. Type them. The code works once and for 24 hours. On hosts that start new copies often (Vercel, Workers), a new copy leaves a live code alone, so the code you read from the log stays valid. Case and the dash do not matter.
-3. You are signed in as an admin.
-
-If the code is wrong or has expired, get a new one: on Node, restart the gateway; on Workers and Vercel, a new code appears in the server log within the hour. After 10 wrong tries the code is dead until then. After the first admin exists, the setup page is closed and the gateway answers `setup_done`.
+Keep your original session open. [Connect and test your sender](../README.md#set-up-recovery-before-you-sign-out), then verify code sign-in from a private browser window. A successful API submission alone cannot confirm that the message reached your inbox. Set up the recipients and thresholds for spending warnings separately in **Alerts and limits**.
 
 ## Add people
 
@@ -42,13 +48,7 @@ Limits: at most 5 codes per address per hour. After 5 wrong codes for an address
 
 ### With no email sender set up
 
-If no email sender is set up (on the Settings page, or with `RESEND_API_KEY`, `POSTMARK_SERVER_TOKEN`, `SMTP_URL`, and `SES_REGION` in [configuration.md](configuration.md)), the gateway prints the code to the server log instead:
-
-```
-OpenGateway sign-in code for dev@example.com: 47GX-2DUJ (email is not set up, so the code is printed here)
-```
-
-This lets the first admin in with no email. It also means anyone who can read the server log can sign in as any user. Set up an email sender or single sign-on before you give people access to the log. See [security.md](security.md).
+Hosted installations require email to create the first owner. On existing installations without working mail, use a known password or configured single sign-on. If locked out, the operator must restore delivery on the host. Only private Node development with `GW_LOCAL_SETUP_KEY` supports server-log sign-in codes.
 
 ## Single sign-on
 
@@ -82,14 +82,9 @@ Check it: open `/admin`, click the provider's button, sign in there, and you lan
 
 ## Set or change your password
 
-Every signed-in person, any role, can set or change their own password: open **Your account** from your name at the foot of the sidebar (the menu sheet on a phone), under **Password**.
+[Follow the dashboard steps](#sign-in-help). A user who has no password can set one after signing in. Changing an existing password requires the current password unless the session began with an email code less than 10 minutes ago. A recent password or single sign-on session cannot bypass this check. Five wrong current passwords trigger the same 10-minute limit as password sign-in.
 
-- No password yet (signed in by email code or single sign-on): set one with nothing else needed. The same rule as setup: at least 10 characters.
-- Already have one: changing it needs the current password, unless you signed in with an email code less than 10 minutes ago. That session proves the inbox, so it can set a new password with no current one, the same path the sign-in page's "Forgot it?" line points to after a wrong-password attempt.
-- Wrong current passwords are counted the same way as a wrong `/signin/password` try: 5 wrong tries lock it for 10 minutes.
-- A successful change ends every other signed-in session of yours (the one you used to make the change stays signed in), and emails you "Your password was changed".
-
-`PUT /admin/api/me/password` takes `{ current?, password }`. `GET /admin/api/me` says `hasPassword` and `canSkipCurrent` so a script can tell whether `current` is needed.
+For scripts, `GET /admin/api/me` returns `hasPassword` and `canSkipCurrent`. Use `PUT /admin/api/me/password` with `{ current?, password }` for your own account. A successful change ends other sessions and sends a notice when email is configured.
 
 ## Use the admin API from a script
 
@@ -117,6 +112,6 @@ Expected from the last call: `{"user":{"id":"...","email":"you@example.com","nam
 | `403 forbidden` | Your role is too low for this page. Ask an admin. |
 | `403 csrf` | A cookie-session write without `x-gw-csrf: 1`, or from another origin. |
 | The code "is not right, or has expired" | A typo, a code already used, 10 minutes passed, or 5 wrong tries on that address. Ask for a new code. |
-| No email arrives | No sender is set up, so the code is in the server log. Or the address is not a user. |
+| No email arrives | Check the account, spam folder and sender configuration. [Sign-in help](#sign-in-help) |
 | `signin_error=busy` | Too many single sign-on starts from one address in the last minute. Wait a minute and try again. |
 | `signin_error=not_invited` | The person is not a user yet. Add them first. |

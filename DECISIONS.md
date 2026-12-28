@@ -196,3 +196,20 @@ Where a choice has a limit that users must know, the user docs say it too, and t
 - Copied examples read GW_TOKEN from the server environment and explicitly identify the app for shared keys. The extra configuration step keeps the copied key out of shell history and source files. If a limit save loses its response, compare the stored limit to the approved amount before issuing a key. Pause on disagreement.
 - Prefer the tested local Docker path for a first trial. A clean Compose run with simulated provider responses recorded six calls, $0.010036 in known spend and three incomplete costs. History survived restart. The browser walkthrough also checks failed and lost limit saves and filters from the spending breakdown. Two Postgres tests timed out during concurrent local work. All 1,298 passed on a fresh memory-backed Postgres 16 instance with unchanged timeouts. The subsequent CSV test passed on SQLite, simulated D1 and Postgres.
 - Keep paid reconciliation and hosted deployment checks separate from simulated results. Revisit the hosted quick start when the deployment button succeeds end to end. See [production checks](docs/first-real-run.md).
+
+### First installation and app onboarding
+
+- Split the coding-agent instructions at the point where the owner has a working gateway and a saved app key. Reusing a single installation prompt in an existing app risks a duplicate deployment or a model change. The app prompt checks provider-specific fields before moving any traffic.
+- Document coverage gaps for direct calls. The local coding tool importer records daily usage separately and cannot supply per-request gateway history. Revisit general reporting once there is authenticated, deduplicated ingestion with source labels and a clear separation from enforced limits.
+- Keep first-owner verification and password policy unchanged in this documentation pass. A login code printed to the server log is a credential even when single sign-on is enabled. Recommend verified email delivery for recovery. A log-free first claim would need a trusted link to the deployer.
+
+### Account recovery during onboarding
+
+- Offer the existing email setup and test controls immediately after the first admin signs in. The owner must authenticate before storing a sender key. Keep local trials possible without a sender and explicitly warn about log-only codes. A configured sender or an accepted test is not evidence of inbox delivery. Check code sign-in separately before relying on recovery.
+- A configured sender failure previously printed a usable sign-in code. Invalidate that code and omit the provider error and code from logs. Recovery then requires fixing delivery or using another existing sign-in method. This supersedes the earlier failure fallback. Explicitly unconfigured installations still use private log codes.
+
+## Owner verification and outbound mail
+
+Supersedes 79, 80, 106a and earlier startup-log onboarding. Require the deployer to select the owner inbox and verify delivery before hosted signup. A public visitor cannot choose the destination. This detects broken recovery before the owner signs out and removes the need for access to production logs. Restrict alert recipients to active members at save and delivery time. Review older rules for external aliases before upgrading.
+
+The guided default is AgentMail because the installer needs a free sender without domain ownership. The native Cloudflare binding requires a domain, so it remains an explicit alternative. Preserve existing providers. AgentMail processes security messages, limits daily sends and restricts new recipients initially. Prefer another provider when those constraints conflict with privacy or team size. Revisit if Cloudflare offers an assigned sender or AgentMail changes eligibility. Local Mailpit and a private Node setup key remain development options.

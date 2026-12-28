@@ -115,6 +115,7 @@ export interface User { id: string; email: string; name: string; role: Role; dis
 export interface GatewayState {
   needsSetup: boolean
   setupNeedsCode: boolean
+  setupMode?: 'local' | 'email' | 'missing_owner' | 'missing_sender'
   signedIn: boolean
   user?: User
   signIn: { email: boolean; emailDelivery: boolean; password: boolean; oidc: string[] }

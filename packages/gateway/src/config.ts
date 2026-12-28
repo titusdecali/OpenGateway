@@ -68,6 +68,8 @@ function readEmailSettings(env: Record<string, string | undefined>): EmailSettin
     return { ok: false, message: 'EMAIL_FROM must be an address like alerts@example.com or Name <alerts@example.com>.' }
   }
   const email: EmailEnv = {}
+  const agentmailApiKey = set(env, 'AGENTMAIL_API_KEY')
+  if (agentmailApiKey) email.agentmailApiKey = agentmailApiKey
   const resendApiKey = set(env, 'RESEND_API_KEY')
   if (resendApiKey) email.resendApiKey = resendApiKey
   const postmarkServerToken = set(env, 'POSTMARK_SERVER_TOKEN')

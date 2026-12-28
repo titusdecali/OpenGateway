@@ -1,5 +1,7 @@
 # Deploy on AWS (ECS or App Runner, with RDS)
 
+For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+
 Run the gateway image as a container and keep data in RDS for PostgreSQL.
 
 ## What you need
@@ -42,7 +44,7 @@ Secrets Manager or Parameter Store, passed to the container as environment varia
 curl https://<your address>/healthz
 ```
 
-Expected: `{"ok":true}`. The setup code is in the container's CloudWatch log group (search for `Setup code`). Open `/admin` and use it.
+Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
 
 ## Not run here
 

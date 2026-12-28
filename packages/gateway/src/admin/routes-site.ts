@@ -14,7 +14,7 @@ import { readBody, requireRole } from './session'
 // The Settings page: the dashboard address, the email service, and single sign-on. No route returns a secret,
 // only its last four characters. A value set on the server wins and cannot be changed here.
 
-const SERVICE_NAME: Record<string, string> = { resend: 'Resend', postmark: 'Postmark', cloudflare: 'Cloudflare', ses: 'Amazon SES', smtp: 'SMTP' }
+const SERVICE_NAME: Record<string, string> = { agentmail: 'AgentMail', resend: 'Resend', postmark: 'Postmark', cloudflare: 'Cloudflare', ses: 'Amazon SES', smtp: 'SMTP' }
 const SSO_NAME: Record<SsoProvider, string> = { google: 'Google', microsoft: 'Microsoft', okta: 'Okta' }
 // Keys and client secrets are a few hundred characters at most. This stops a pasted page from being stored.
 const MAX_SECRET_LENGTH = 2000
@@ -27,6 +27,7 @@ const setOnServer = (what: string) => fail('conflict', `${what} is set on the se
 function testEmailAdvice(service: string, e: unknown): { message: string; fix: string } {
   const text = e instanceof EmailError ? e.message : ''
   if (text === 'network error') return { message: `The gateway could not reach ${service}.`, fix: 'Try again in a minute.' }
+  if (service === 'AgentMail') return { message: 'AgentMail did not send the message.', fix: 'Check inbox ownership, verification, API key and daily or new-recipient limits.' }
   if (text === 'HTTP 401' || text === 'HTTP 403') {
     return { message: `${service} refused the email.`, fix: `Check that you copied the whole key. Check that the From address uses a domain you verified with ${service}.` }
   }

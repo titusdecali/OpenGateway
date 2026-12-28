@@ -204,3 +204,12 @@ test('Cloudflare sender: named From, and a binding error becomes a safe EmailErr
   const failing = cloudflareSender({ send: async () => { throw Object.assign(new Error('secret detail'), { code: 'E_SENDER_DOMAIN_NOT_CONFIGURED' }) } })
   await expect(failing.send({ from: 'a@example.com', to: ['b@example.com'], subject: 's', text: 't', html: 'h' })).rejects.toThrow('Cloudflare: E_SENDER_DOMAIN_NOT_CONFIGURED')
 })
+
+test('AgentMail sends with the assigned inbox, using the API key only in authorization', async () => {
+  const { fn, calls } = fakeFetch(ok)
+  const sender = pickHttpSender({ agentmailApiKey: 'secret' }, fn)!
+  await sender.send({ ...msg, from: 'OpenGateway <og@agentmail.to>' })
+  expect(calls[0]!.url).toBe('https://api.agentmail.to/v0/inboxes/og%40agentmail.to/messages/send')
+  expect(calls[0]!.init.headers.authorization).toBe('Bearer secret')
+  expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ to: msg.to, text: msg.text, html: msg.html, subject: msg.subject })
+})

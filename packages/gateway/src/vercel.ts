@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { getRequestListener } from '@hono/node-server'
-import { ensureSetupCodeIfNoneLive, renewBurntSetupCode } from './admin/signin'
 import { ensureInstance } from './instance'
 import { createApp } from './app'
 import { dashboardFromDir, pickSender } from './boot'
@@ -41,13 +40,11 @@ async function start(): Promise<Ready> {
     email, publicUrl: config.publicUrl, serverUrl: config.publicUrl, emailFrom: config.emailFrom,
     // The server's settings, then what an admin saved on the Settings page. Each request reads them again after 30 s.
     site: siteSource({ publicUrl: config.publicUrl, email, emailFrom: config.emailFrom, oidc: config.oidc }),
-    defer: (p) => { work.add(p) }, setupCodeRenews: true, clientIp: { host: 'vercel' },
+    defer: (p) => { work.add(p) }, ownerEmail: process.env.GW_OWNER_EMAIL, clientIp: { host: 'vercel' },
   }
   Object.assign(deps, await deps.site!.get(deps))
   await ensureInstance(db, Date.now())
   // There is no restart on Vercel, so a code that ten wrong tries used up is renewed here, when a new copy starts.
-  const setupCode = await ensureSetupCodeIfNoneLive(deps) ?? await renewBurntSetupCode(deps)
-  if (setupCode) console.log(`Setup code: ${setupCode} (open ${config.publicUrl ?? 'your Vercel URL'}/admin to finish setup)`)
   const app = createApp(deps, {
     dashboard: dashboardFromDir(join(__dirname, '..', 'dashboard')),
     ...(config.cronSecret ? { cronSecret: config.cronSecret } : {}),

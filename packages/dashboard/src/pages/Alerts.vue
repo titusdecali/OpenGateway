@@ -837,7 +837,7 @@ function onRetryUnusual() { void loadUnusual() }
             </template>
           </GwField>
 
-          <GwField :label="t('Email')" :hint="t('Addresses separated by commas, up to 20.')">
+          <GwField :label="t('Email')" :hint="t('Enter up to 20 active member emails, separated by commas.')">
             <template #default="{ id, describedBy }">
               <input :id="id" v-model="form.recipients" class="input" type="text" inputmode="email" autocomplete="off" :aria-describedby="describedBy" />
             </template>

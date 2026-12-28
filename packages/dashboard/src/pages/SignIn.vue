@@ -190,10 +190,11 @@ onMounted(() => { if (!session.state) void load() })
             required :aria-describedby="describedBy" :aria-invalid="invalid"
           >
         </GwField>
-        <p v-if="passwordError" class="muted forgot">{{ t('Forgot it? Sign in with an email code, then change it under your name.') }}</p>
+        <p v-if="passwordError && delivery" class="muted forgot">{{ t('Forgot it? Sign in with an email code, then change it under your name.') }}</p>
         <GwButton variant="primary" type="submit" :busy="busy">{{ t('Sign in') }}</GwButton>
+        <p v-if="!delivery" class="muted forgot">{{ t('Email recovery is unavailable. If you forgot your password, contact the gateway operator.') }}</p>
         <div class="links">
-          <button type="button" class="btn ghost" @click="onUseCode">{{ t('No password yet, or forgot it? Sign in with an email code') }}</button>
+          <button v-if="state?.signIn.email" type="button" class="btn ghost" @click="onUseCode">{{ delivery ? t('No password yet, or forgot it? Sign in with an email code') : t('Sign in with a server log code') }}</button>
         </div>
       </form>
 
@@ -204,7 +205,7 @@ onMounted(() => { if (!session.state) void load() })
             required :aria-describedby="describedBy" :aria-invalid="invalid"
           >
         </GwField>
-        <GwButton variant="primary" type="submit" :busy="busy">{{ t('Send code') }}</GwButton>
+        <GwButton variant="primary" type="submit" :busy="busy">{{ delivery ? t('Send code') : t('Generate server log code') }}</GwButton>
         <div class="links">
           <button type="button" class="btn ghost" @click="onUsePassword">{{ t('Sign in with a password instead') }}</button>
         </div>
@@ -212,13 +213,13 @@ onMounted(() => { if (!session.state) void load() })
 
       <form v-else class="form" novalidate @submit.prevent="onSignIn">
         <div class="sent" aria-live="polite">
-          <p v-if="delivery">{{ t('We sent a sign-in code to {email}. It works for 10 minutes.', { email }) }}</p>
+          <p v-if="delivery">{{ t('If {email} has an active account, check its inbox for a code. It expires in 10 minutes.', { email }) }}</p>
           <p v-else>
             {{ t('Email is not set up on this gateway, so the code for {email} is printed in the server log.', { email }) }}
             {{ t('Look for the line that starts with "OpenGateway sign-in code". It works for 10 minutes. If you cannot read the server log, ask the person who set up this gateway.') }}
           </p>
           <p v-if="!delivery" class="muted">{{ t('On Cloudflare: Workers & Pages, then your Worker, then Logs.') }} {{ t('On Docker:') }} <span class="mono nowrap">docker compose logs gateway</span>.</p>
-          <p v-if="resent" class="muted">{{ t('A new code was sent. Use the newest one.') }}</p>
+          <p v-if="resent" class="muted">{{ t('Use the newest code you receive.') }}</p>
         </div>
         <GwField v-slot="{ id, describedBy, invalid }" :label="t('Sign-in code')" :error="codeError">
           <input

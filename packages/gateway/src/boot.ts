@@ -7,9 +7,9 @@ import { smtpSender } from './email/smtp'
 
 // Parts that every entry point needs: the long-running server (server.ts) and the Vercel function (vercel.ts).
 
-/** Sender order: Resend, Postmark, SMTP, SES. pickHttpSender never returns SMTP, so SMTP is placed here. */
+/** Sender order: AgentMail, Resend, Postmark, SMTP, SES. pickHttpSender never returns SMTP, so SMTP is placed here. */
 export function pickSender(env: EmailEnv, fetchFn: typeof fetch): EmailSender | null {
-  if (env.resendApiKey || env.postmarkServerToken) return pickHttpSender({ resendApiKey: env.resendApiKey, postmarkServerToken: env.postmarkServerToken }, fetchFn)
+  if (env.agentmailApiKey || env.resendApiKey || env.postmarkServerToken) return pickHttpSender(env, fetchFn)
   if (env.smtpUrl) return smtpSender(env.smtpUrl)
   return pickHttpSender({ ses: env.ses }, fetchFn)
 }

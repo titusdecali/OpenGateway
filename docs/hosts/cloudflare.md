@@ -1,21 +1,31 @@
 # Run the gateway on Cloudflare Workers with D1
 
-For whoever wants no server to look after: the gateway runs as a Worker, with a D1 database and a cron trigger for its background jobs.
+The Worker serves the dashboard and API. D1 stores the data. A cron trigger runs background jobs.
 
-## One click
+Already have a Worker? [Update it in place](../operating.md#cloudflare-workers) or [connect a custom domain](../operating.md#use-your-own-address). Keep the existing D1 binding.
 
-1. Click **Deploy to Cloudflare** in the README.
-2. On Cloudflare's page, keep the suggested settings and click **Deploy**. Nothing needs to be typed.
-3. Open **Workers & Pages → your Worker → Logs**. Click **Visit** to open the gateway. Find the latest `Setup code` line in the logs.
-4. At `/admin`, enter that code, your name, email and a password. Save your password, then select **Create account**. The code works once for 24 hours.
+## Guided install
 
-The gateway makes its own master key on its first start and keeps it in the D1 database. To keep the master key apart from the data, set your own before the first start, as in step 4 of "Steps by hand".
+For a **new** Worker, use Node 22+, pnpm and a Cloudflare account. From the repository root run
 
----
+```sh
+pnpm install
+pnpm exec wrangler login
+pnpm setup:cloudflare
+```
 
-Use this when you want no server to look after. The gateway runs as a Cloudflare Worker. Its data lives in a D1 database (Cloudflare's SQLite). The dashboard is served from the Worker's static files. A cron trigger runs the background jobs.
+Check the account printed by Wrangler. With multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` to the intended account first. Enter the first administrator’s inbox and choose how to send email.
 
-Read "Limits" before you choose this. If you are unsure, [docker.md](docker.md) is the simplest path.
+1. **AgentMail, no domain required** — Approve creation of a free sender and type the six-digit verification code in your terminal. The helper saves credentials privately in `.env.agentmail.json` and uploads them as Worker secrets when you approve deployment. [Limits, existing accounts and resuming setup](../email.md#free-sender-without-a-domain).
+2. **Cloudflare, your domain** — Pick an enabled domain or a subdomain you control. The helper proposes `noreply@` on that domain and asks before adding DNS records or requesting verification. On Workers Free, verify each destination before inviting people. [Cloudflare requirements](https://developers.cloudflare.com/email-service/get-started/send-emails/).
+
+Confirm the database creation and deployment prompts.
+
+Keep a private backup of `.wrangler/opengateway.json`. Use `pnpm deploy:cloudflare` for future deployments with that configuration. The Worker generates a master key in D1 on first use. For independent key storage, use the manual steps instead.
+
+Open the printed Worker URL at `/admin`. Select **Send setup code**, check the owner inbox and finish signup. [Verify recovery and configure alerts](../email.md#verify-it-works).
+
+If Wrangler cannot manage sending or destinations, use Cloudflare’s dashboard or [another email provider](../email.md). If D1 already exists, keep its ID and finish manually. Never run fresh provisioning to repair an existing Worker.
 
 ## What you need
 
@@ -27,7 +37,7 @@ Read "Limits" before you choose this. If you are unsure, [docker.md](docker.md) 
   pnpm install
   ```
 
-- A way to send email, if you want alert emails: a Resend, Postmark, or Amazon SES account. Workers cannot send SMTP. See "Email" below.
+- An owner inbox and [one email sender](../email.md).
 
 You do not need to install Wrangler. The commands below run it with `npx`.
 
@@ -72,7 +82,7 @@ All commands run from the repository root, where `wrangler.jsonc` is.
 
 5. Optional: set the public address. The gateway saves the address you open it at by itself, and the Settings page can change it, so most people skip this step. This is the address people will type. If you do not know it yet, deploy once with the step 7 command, read the `workers.dev` address it prints, then come back. In `wrangler.jsonc`, remove the `//` in front of `"PUBLIC_URL"` and put your address there. Sign-in links and alert emails use it.
 
-6. Optional: set up email. See "Email" below.
+6. Set up [email](#email) before signup.
 
 7. Deploy.
 
@@ -84,31 +94,19 @@ All commands run from the repository root, where `wrangler.jsonc` is.
 
 ## Email
 
-Workers cannot open SMTP connections. If `SMTP_URL` is set, the Worker ignores it and writes a warning to its log. Use one of these:
+For [AgentMail](../email.md#free-sender-without-a-domain), set the three secrets on the Worker. No native email binding is needed.
 
-The easier way is the Settings page: pick Resend or Postmark, paste the key and the From address, and press "Save and send a test email". The commands below set it on the server instead.
+For other senders, set `GW_OWNER_EMAIL` and `EMAIL_FROM` in your private Worker configuration. For Cloudflare delivery, enable a sending domain under **Email Service → Email Sending** and add the following top-level binding.
 
-Cloudflare's own email needs no key. Set up the From domain under Email Service > Email Sending in the Cloudflare dashboard (or run `npx wrangler@4 email sending enable example.com`). Then add the binding and the From address to `wrangler.jsonc` and deploy:
-
-```jsonc
-"send_email": [{ "name": "EMAIL" }],
-"vars": { "EMAIL_FROM": "OpenGateway <noreply@example.com>" }
+```json
+"send_email": [{ "name": "EMAIL" }]
 ```
 
-To any address, this needs the Workers Paid plan. On the free plan it sends only to addresses verified in your Cloudflare account. A provider key below wins over the binding.
-
-
-- Resend: `npx wrangler@4 secret put RESEND_API_KEY`
-- Postmark: `npx wrangler@4 secret put POSTMARK_SERVER_TOKEN`
-- Amazon SES: set `SES_REGION` in `vars`, and put `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as secrets.
-
-Also set `EMAIL_FROM` in `vars`, for example `OpenGateway <alerts@example.com>`. The sending domain must be verified with your email provider.
-
-Without any of these, the gateway still works. Alerts are recorded in the dashboard and no email is sent. Sign-in codes are written to the Worker log.
+On Workers Free, verify each destination address in Cloudflare before sending. For a provider instead, omit the binding and add a [provider secret](../email.md) to the same Worker. SMTP is unavailable on Workers. A provider key takes precedence over the native binding. If you used the deployment button, add these settings to your existing Worker and preserve its D1 binding.
 
 ## Where secrets go
 
-Only in Worker secrets (`wrangler secret put`). `wrangler.jsonc` holds settings that are not secret. Do not put a key in it, because you will commit that file.
+Store runtime secrets in Worker secrets. Keep the generated AgentMail file private and outside any files you publish. `wrangler.jsonc` holds settings that are not secret. Do not put a key in it, because you will commit that file.
 
 ## How jobs run
 
@@ -116,13 +114,13 @@ The cron trigger in `wrangler.jsonc` calls the Worker every minute. The gateway 
 
 ## Check that it works
 
-Open the Worker’s logs **before the first request**, including a health check. From the repository you can also run `npx wrangler@4 tail` in a private terminal. In another terminal, substitute your actual address and run
+Use your deployed Worker address in this check.
 
 ```sh
 curl https://gateway.example.com/healthz
 ```
 
-Expect `{"ok":true}`. For a 500 error, check the Worker log for the missing setting. The first startup with an empty user table prints a one-time `Setup code`. Enter it at `/admin`. If you missed it, check earlier Worker logs. A live code stays valid for 24 hours. When it expires, open the gateway again with logs visible to get a new code.
+Expect `{"ok":true}`. Then [verify owner email and sign-in](../email.md#verify-it-works).
 
 Check the schedule. In the Cloudflare dashboard, open the Worker and look at its Logs. Each minute shows one run of the trigger. A job that fails is logged as `gateway: job <name> failed`.
 
@@ -142,13 +140,14 @@ Tried on a laptop, with Wrangler 4.160.1 and `wrangler dev --local` (a local cop
 
 - `GET /healthz` answered `{"ok":true}`, and the first request applied 6 migrations.
 - `GET /admin/` returned the dashboard page with the security headers. A missing file under `/admin/assets/` gave 404.
-- The setup code appeared in the log. The wizard step (`POST /admin/api/setup`) made the first admin. A provider key, a namespace, and a token could then be created.
 - `GET /v1/models` listed a model. `POST /v1/run` reached OpenRouter and got HTTP 401, because the key was a made-up one. The gateway answered `provider_error` and wrote a log row.
 - The scheduled trigger ran, and all four jobs recorded a run.
 
-Not tried here:
+A later live update of an existing Worker preserved D1 and email bindings. The health endpoint, dashboard sign-in page and rejection of unauthenticated spend requests were verified.
 
-- `wrangler login`, `wrangler d1 create`, `wrangler secret put`, and `wrangler deploy` against a real account. Everything above ran locally.
+Still unverified in that update:
+
+- The interactive provisioning flow on a new Cloudflare account.
 - A real provider key, so no successful AI answer through the Worker.
 - Email through Resend, Postmark, or SES.
 - A master key from AWS KMS or Google Cloud KMS on Workers. The code is covered by unit tests with a fake `fetch`.

@@ -1,3 +1,4 @@
+import { fail } from '../errors'
 import { utc } from '../alerts/message'
 import type { Db } from '../db/types'
 import { renderEmail } from '../email/layout'
@@ -53,8 +54,6 @@ export function passwordChangedEmail(whenMs: number, to: string, host: string | 
 
 // Long enough to find the email and type the code. Short enough that an old email is useless.
 export const SIGNIN_CODE_TTL_MS = 10 * 60 * 1000
-// The installer may read the log some time after the first start.
-export const SETUP_CODE_TTL_MS = 24 * 60 * 60 * 1000
 // More than a person needs. Stops one address from being flooded with code emails.
 export const MAX_CODES_PER_HOUR = 5
 // 8 characters from 31 gives about 8.5e11 codes. Five tries make a guess hopeless.
@@ -67,21 +66,14 @@ export const MAX_OIDC_STARTS_PER_MINUTE = 500
 // Worst case, every minute of a day at the ceiling: 500 rows x 1440 minutes = 720,000 short rows a day, about 70 MB. The daily retention
 // job deletes expired rows, and the index on (email, purpose, created_at) keeps the counts fast. It takes a flood from
 // many addresses to get there, and a database holds that much for a day, so the ceiling stays.
-// A burnt setup code is renewed at most this often, so a stranger's wrong tries cannot make the log churn codes.
-const SETUP_RENEW_MS = HOUR_MS
 // The unknown-account log line is written once per address in this time. A flood of requests then writes one line.
 const UNKNOWN_LOG_MS = HOUR_MS
 // Most addresses the unknown-account log remembers. The oldest is dropped first, so memory stays small.
 export const MAX_UNKNOWN_LOGGED = 1000
-// The setup code makes the first admin, so guessing must be hopeless. Ten tries is plenty for typing mistakes.
-export const MAX_WRONG_SETUP_TRIES = 10
-/** Wrong setup tries are stored under this value in the email column. No real address looks like it. */
-const SETUP_TRIES_KEY = 'setup'
-
 type CodeDeps = Pick<Deps, 'db' | 'now'>
 
 const signinHash = (email: string, code: string) => hashToken(`signin:${email}:${code}`)
-const setupHash = (code: string) => hashToken(`setup:${code}`)
+const setupHash = (email: string, code: string) => hashToken(`owner:${email}:${code}`)
 
 /** True while no user exists. The gateway then offers the setup flow and nothing else. */
 export async function needsSetup(db: Db): Promise<boolean> {
@@ -89,59 +81,60 @@ export async function needsSetup(db: Db): Promise<boolean> {
   return Number(row?.n ?? 0) === 0
 }
 
-/**
- * Makes a fresh setup code while no user exists, and returns it so the server can print it once.
- * Older setup codes stop working. Returns null when setup is already done.
- */
-export async function ensureSetupCode(deps: CodeDeps): Promise<string | null> {
-  if (!(await needsSetup(deps.db))) return null
+type OwnerDeps = Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'ownerEmail' | 'localSetupKey'>
+
+/** Only the host can select the destination. Never disclose it to the public setup page. */
+export async function requestOwnerCode(deps: OwnerDeps): Promise<void> {
+  const email = normalizeEmail(deps.ownerEmail ?? '')
+  const sender = deps.email
+  if (!email || !sender || !deps.emailFrom || deps.localSetupKey) {
+    throw fail('invalid_input', 'Owner email delivery is not configured.', 'Set GW_OWNER_EMAIL and a working email sender on the host.')
+  }
+  const now = deps.now()
+  const recent = await deps.db.selectFrom('login_codes').select('created_at')
+    .where('purpose', '=', 'setup').where('email', '=', email)
+    .where('created_at', '>', now - HOUR_MS).execute()
+  if (recent.some(r => r.created_at > now - 60_000) || recent.length >= MAX_CODES_PER_HOUR) {
+    throw fail('rate_limited', 'A setup code was requested recently.', 'Check the owner inbox. Wait a minute between requests, up to five per hour.')
+  }
   const code = randomCode()
-  const now = deps.now()
-  await deps.db.deleteFrom('login_codes').where('purpose', '=', 'setup').execute()
-  await deps.db.deleteFrom('login_codes').where('purpose', '=', 'wrong_try').where('email', '=', SETUP_TRIES_KEY).execute()
-  await deps.db.insertInto('login_codes').values({ code_hash: await setupHash(code), email: '', purpose: 'setup', data: null, created_at: now, expires_at: now + SETUP_CODE_TTL_MS, used_at: null }).execute()
-  return `${code.slice(0, 4)}-${code.slice(4)}`
+  const shown = `${code.slice(0, 4)}-${code.slice(4)}`
+  const hash = await setupHash(email, code)
+  // Reserve the send slot before calling the provider. A failed send still counts.
+  await deps.db.insertInto('login_codes').values({ code_hash: hash, email, purpose: 'setup', data: null,
+    created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: now }).execute()
+  try {
+    await sender.send({ from: deps.emailFrom, to: [email], subject: '[OpenGateway] Verify the first administrator',
+      ...renderEmail({
+        kicker: 'FIRST ADMINISTRATOR', title: 'Verify your owner email',
+        blocks: [{ kind: 'code', value: shown },
+          { kind: 'note', text: `Your setup code is ${shown}. It expires in 10 minutes. Enter it only on the gateway you deployed. Never share it.` }],
+        footer: { host: null, recipient: email, reason: 'Ignore this email if you did not request it.' },
+      }) })
+  } catch {
+    throw fail('email_failed', 'The setup email could not be sent.', 'Check your sender and verified recipients on the host. Retry in one minute.')
+  }
+  await deps.db.updateTable('login_codes').set({ used_at: now }).where('purpose', '=', 'setup').where('used_at', 'is', null).execute()
+  await deps.db.updateTable('login_codes').set({ used_at: null }).where('code_hash', '=', hash).execute()
 }
 
-/**
- * Like ensureSetupCode, but leaves a live code alone and returns null. For entries that start often
- * (Vercel, Workers): a new start must not replace the code the owner just read from the log.
- */
-export async function ensureSetupCodeIfNoneLive(deps: CodeDeps): Promise<string | null> {
-  const live = await deps.db.selectFrom('login_codes').select('code_hash').where('purpose', '=', 'setup').where('used_at', 'is', null).where('expires_at', '>', deps.now()).executeTakeFirst()
-  if (live !== undefined) return null
-  return ensureSetupCode(deps)
-}
-
-/**
- * For hosts that cannot be restarted. When the live setup code has used up its wrong tries, makes a new one and
- * returns it to print, at most once an hour. Returns null when nothing needs doing.
- */
-export async function renewBurntSetupCode(deps: CodeDeps): Promise<string | null> {
-  const now = deps.now()
-  const live = await deps.db.selectFrom('login_codes').select('created_at').where('purpose', '=', 'setup').where('used_at', 'is', null).where('expires_at', '>', now).orderBy('created_at', 'desc').executeTakeFirst()
-  // No live code: the start-up path makes one. A young code: wait, so strangers cannot churn codes.
-  if (!live || live.created_at > now - SETUP_RENEW_MS) return null
-  if (!(await setupTriesUsedUp(deps))) return null
-  return ensureSetupCode(deps)
-}
-
-async function setupTriesUsedUp(deps: CodeDeps): Promise<boolean> {
-  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
-    .where('email', '=', SETUP_TRIES_KEY).where('purpose', '=', 'wrong_try').executeTakeFirst()
-  return Number(wrong?.n ?? 0) >= MAX_WRONG_SETUP_TRIES
-}
-
-/** True when the code is the live setup code. It is marked used, so it works once. */
-export async function useSetupCode(deps: CodeDeps, typed: string): Promise<boolean> {
-  const now = deps.now()
-  // After too many wrong tries the code is dead. A restart of the server makes a new one, and Workers and Vercel renew it within the hour.
-  if (await setupTriesUsedUp(deps)) return false
-  const r = await deps.db.updateTable('login_codes').set({ used_at: now })
-    .where('code_hash', '=', await setupHash(normalizeCode(typed))).where('purpose', '=', 'setup')
-    .where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst()
+export async function useSetupCode(deps: OwnerDeps, address: string, typed: string): Promise<boolean> {
+  if (deps.localSetupKey) {
+    const expected = await hashToken(deps.localSetupKey)
+    const actual = await hashToken(typed)
+    let diff = 0
+    for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i)
+    return diff === 0
+  }
+  const email = normalizeEmail(address)
+  if (!deps.email || !deps.emailFrom || email !== normalizeEmail(deps.ownerEmail ?? '')) return false
+  if (await countWrongTries(deps, 'owner') >= MAX_WRONG_TRIES) return false
+  const r = await deps.db.updateTable('login_codes').set({ used_at: deps.now() })
+    .where('purpose', '=', 'setup').where('email', '=', email)
+    .where('code_hash', '=', await setupHash(email, normalizeCode(typed)))
+    .where('used_at', 'is', null).where('expires_at', '>', deps.now()).executeTakeFirst()
   if (Number(r.numUpdatedRows) > 0) return true
-  await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email: SETUP_TRIES_KEY, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SETUP_CODE_TTL_MS, used_at: null }).execute()
+  await noteWrongTry(deps, 'owner')
   return false
 }
 
@@ -183,16 +176,16 @@ export function logUnknownOnce(email: string, now: number): void {
 
 /**
  * Sends a sign-in code to a known, enabled user. It never tells the caller whether the email is
- * known. With no email sender set up, the code is printed to the server log, so the first admin
- * can still get in.
+ * known. Only private local development may print a code.
  */
-export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer' | 'publicUrl'>, typedEmail: string): Promise<void> {
+export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer' | 'publicUrl' | 'localSetupKey'>, typedEmail: string): Promise<void> {
   const email = normalizeEmail(typedEmail)
   // All of it runs in the background, so a known and an unknown email answer in the same time: no database work comes first.
+  if ((!deps.email || !deps.emailFrom) && !deps.localSetupKey) return
   deps.defer(issueSigninCode(deps, email))
 }
 
-async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer' | 'publicUrl'>, email: string): Promise<void> {
+async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer' | 'publicUrl' | 'localSetupKey'>, email: string): Promise<void> {
   const now = deps.now()
   // Only the server log says why no code came. The caller gets the same answer either way.
   const user = await deps.db.selectFrom('users').select(['id', 'email', 'disabled_at']).where('email', '=', email).executeTakeFirst()
@@ -220,10 +213,11 @@ async function issueSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailF
   try {
     await sender.send({ from: deps.emailFrom, to: [email], ...signinCodeEmail(shown, minutes, email, deps.publicUrl ? new URL(deps.publicUrl).host : null) })
     console.log(`OpenGateway sign-in code: emailed to ${email} through ${sender.name}.`)
-  } catch (e) {
-    // The caller got its answer already. The code goes to the log, as when email is not set up, so the operator
-    // can pass it on: a person with no password has no other way in. An EmailError message is a status or an error code.
-    console.error(`OpenGateway sign-in code for ${email}: ${shown} (the email failed: ${e instanceof Error ? e.message : 'unknown error'})`)
+  } catch {
+    // A sender error can echo the message. Never log it or the live code.
+    console.error(`OpenGateway sign-in email failed through ${sender.name}. Check the sender in Settings.`)
+    await deps.db.updateTable('login_codes').set({ used_at: deps.now() })
+      .where('purpose', '=', 'signin').where('code_hash', '=', await signinHash(email, code)).execute()
   }
 }
 

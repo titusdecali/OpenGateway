@@ -176,7 +176,7 @@ async function onRemove() {
         <dd class="v mono">•••• {{ email.keyLast4 }}</dd>
       </div>
     </dl>
-    <p v-if="sentTo" class="result ok" role="status">{{ t('A test email went to {to}. Check your inbox, and the spam folder if it is not there.', { to: sentTo }) }}</p>
+    <p v-if="sentTo" class="result ok" role="status">{{ t('Test submitted for {to}. Check your inbox and spam folder to confirm delivery.', { to: sentTo }) }}</p>
     <p v-else-if="testError" class="result bad" role="alert">{{ testError.message }} {{ testError.fix }}</p>
     <p v-else-if="email.fromServer" class="note">{{ email.works ? t('Set by your hosting. Change it there.') : t('Set by your hosting, but the From address is missing there, so no email goes out.') }}</p>
     <div class="actions">
@@ -186,7 +186,7 @@ async function onRemove() {
     </div>
     <div v-if="confirmingRemove" class="confirm">
       <p>{{ t('Alert emails and sign-in codes stop going out. Alerts still show on the Alerts page.') }}</p>
-      <p>{{ t('People without single sign-on will then need you to read their code from the server log and tell them, every time they sign in.') }}</p>
+      <p>{{ t('Turning email off disables email recovery and alert delivery.') }}</p>
       <div class="actions">
         <GwButton variant="danger" :busy="busy" @click="onRemove">{{ t('Yes, remove the email service') }}</GwButton>
         <GwButton variant="ghost" :disabled="busy" @click="onKeep">{{ t('Keep it') }}</GwButton>

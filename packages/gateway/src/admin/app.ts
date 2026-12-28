@@ -11,7 +11,7 @@ import { rememberAddress } from '../site'
 import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, verifyPassword } from './password'
 import {
   countWrongTries, createOidcState, enabledUserIdByEmail, needsSetup, noteWrongTry, passwordChangedEmail, sendSigninCode, triesKey,
-  useOidcState, usePassword, useSetupCode, useSigninCode, MAX_WRONG_TRIES,
+  useOidcState, usePassword, requestOwnerCode, useSetupCode, useSigninCode, MAX_WRONG_TRIES,
 } from './signin'
 
 // Admin request bodies are small forms. 1 MB is far more than any of them needs.
@@ -73,21 +73,28 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     return c.json({
       needsSetup: setup,
       setupNeedsCode: setup,
+      ...(setup ? { setupMode: deps.localSetupKey ? 'local' : !email.safeParse(deps.ownerEmail?.trim()).success ? 'missing_owner'
+        : !deps.email || !deps.emailFrom ? 'missing_sender' : 'email' } : {}),
       signedIn: user !== null,
       ...(user ? { user: publicUser(user) } : {}),
-      signIn: { email: true, password: true, emailDelivery: deps.email !== null && deps.emailFrom !== null, oidc: deps.oidc ? Object.keys(deps.oidc) : [] },
+      signIn: { email: Boolean(deps.localSetupKey || (deps.email && deps.emailFrom)), password: true, emailDelivery: deps.email !== null && deps.emailFrom !== null, oidc: deps.oidc ? Object.keys(deps.oidc) : [] },
     })
   })
 
+  app.post('/setup/email', async (c) => {
+    if (!(await needsSetup(deps.db))) throw fail('setup_done', 'Setup is already done.', 'Sign in at /admin.')
+    if (!email.safeParse(deps.ownerEmail?.trim()).success) throw fail('invalid_input', 'Missing or invalid owner address.', 'Set GW_OWNER_EMAIL to one email address on the host.')
+    await requestOwnerCode(deps)
+    return c.json({ ok: true })
+  })
   app.post('/setup', async (c) => {
-    const body = await readBody(c, z.strictObject({ code: z.string().max(40).optional(), email, name: personName, password: newPassword }))
+    const body = await readBody(c, z.strictObject({ code: z.string().max(128).optional(), email, name: personName, password: newPassword }))
     if (!(await needsSetup(deps.db))) throw fail('setup_done', 'Setup is already done.', 'Sign in at /admin.')
     const code = body.code?.trim() ?? ''
-    if (code === '' || !(await useSetupCode(deps, code))) {
-      throw fail('forbidden', code === '' ? 'Enter the setup code from the server log.' : 'The setup code is not right, or it has expired.',
-        deps.setupCodeRenews
-          ? 'Read the newest "Setup code" line in the server log. After 10 wrong tries a new code appears in the server log within the hour.'
-          : 'Read the newest "Setup code" line in the server log. Restart the server for a fresh code.')
+    if (!code || !(await useSetupCode(deps, body.email, code))) {
+      throw fail('forbidden', 'Invalid owner email or setup code.', deps.localSetupKey
+        ? 'Enter the local setup key from your private environment file.'
+        : 'Use the owner address configured on the host and the newest emailed code. After five wrong tries, wait ten minutes and request a new code.')
     }
     const id = crypto.randomUUID()
     const created = await deps.db.insertInto('users')

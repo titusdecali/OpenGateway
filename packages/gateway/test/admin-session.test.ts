@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { SESSION_TTL_MS } from '../src/admin/session'
-import { ensureSetupCode, ensureSetupCodeIfNoneLive, forgetUnknownEmails, logUnknownOnce, MAX_CODES_PER_HOUR, MAX_UNKNOWN_LOGGED, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
+import { forgetUnknownEmails, logUnknownOnce, MAX_CODES_PER_HOUR, MAX_UNKNOWN_LOGGED, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
 import { runJobs } from '../src/jobs'
 import { hashPassword } from '../src/admin/password'
-import { addUser, client, codeIn, mailbox, signedIn } from './admin-helpers'
+import { localSetupKey, addUser, client, codeIn, mailbox, signedIn } from './admin-helpers'
 import { makeDeps, seed } from './helpers'
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -124,6 +124,7 @@ test('five wrong codes lock the email: the right code then fails until the tries
 
 test('with no email set up, the code is printed to the server log', async () => {
   const ctx = await makeDeps()
+  localSetupKey(ctx.deps)
   await seed(ctx.deps)
   const log = vi.spyOn(console, 'log').mockImplementation(() => {})
   await client(ctx.deps).post('/signin/email', { email: 'ada@example.com' })
@@ -253,46 +254,53 @@ test('the daily job deletes expired sessions and codes and keeps live ones', asy
   expect(codes.every((r) => r.expires_at >= deps.now())).toBe(true)
 })
 
-test('setup: state, a wrong code, the right code once, then closed', async () => {
-  const ctx = await makeDeps()
-  const { deps } = ctx
-  const code = await ensureSetupCode(deps)
-  expect(code).toMatch(/^[A-HJ-KM-NP-Z2-9]{4}-[A-HJ-KM-NP-Z2-9]{4}$/)
-  expect((await (await client(deps).get('/state')).json() as any).needsSetup).toBe(true)
-  const wrong = await client(deps).post('/setup', { code: 'AAAA-AAAA', email: 'root@example.com', name: 'Root', password: PW })
-  expect(wrong.status).toBe(403)
-  expect(await deps.db.selectFrom('users').selectAll().execute()).toEqual([])
-  const c = client(deps)
-  const ok = await c.post('/setup', { code: code!.toLowerCase(), email: 'Root@Example.com', name: 'Root', password: PW })
-  expect(ok.status).toBe(200)
-  expect((await ok.json() as any).user).toMatchObject({ email: 'root@example.com', name: 'Root', role: 'admin' })
-  expect(await (await c.get('/me')).json()).toMatchObject({ user: { email: 'root@example.com', role: 'admin' } })
-  const again = await client(deps).post('/setup', { code: code!, email: 'x@example.com', name: 'X', password: PW })
-  expect(again.status).toBe(409)
-  expect((await again.json() as any).error.code).toBe('setup_done')
-  expect(await ensureSetupCode(deps)).toBeNull()
-  expect(await deps.db.selectFrom('users').selectAll().execute()).toHaveLength(1)
-})
-
-test('setup: a new code replaces the old one, and an expired code fails', async () => {
-  const { deps, advance } = await makeDeps()
-  const first = await ensureSetupCode(deps)
-  const second = await ensureSetupCode(deps)
-  expect((await client(deps).post('/setup', { code: first!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(403)
-  advance(24 * 60 * 60 * 1000 + 1)
-  expect((await client(deps).post('/setup', { code: second!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(403)
-  expect(await deps.db.selectFrom('login_codes').select('code_hash').where('purpose', '=', 'setup').execute()).toHaveLength(1)
-})
-
-test('the setup code is dead after 10 wrong tries', async () => {
+const owner = { email: 'root@example.com', name: 'Owner', password: PW }
+test('hosted setup fails closed without an owner and sender, even for a visitor supplying an address', async () => {
   const { deps } = await makeDeps()
-  const code = await ensureSetupCode(deps)
-  for (let i = 0; i < 10; i++) expect((await client(deps).post('/setup', { code: 'AAAA-AAAA', email: 'a@example.com', name: 'A', password: PW })).status).toBe(403)
-  expect((await client(deps).post('/setup', { code: code!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(403)
-  expect(await deps.db.selectFrom('users').selectAll().execute()).toEqual([])
-  // A restart makes a new code and clears the count.
-  const fresh = await ensureSetupCode(deps)
-  expect((await client(deps).post('/setup', { code: fresh!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(200)
+  const c = client(deps)
+  expect(await (await c.get('/state')).json()).toMatchObject({ setupMode: 'missing_owner' })
+  deps.ownerEmail = owner.email
+  expect(await (await c.get('/state')).json()).toMatchObject({ setupMode: 'missing_sender' })
+  expect((await c.post('/setup/email', {})).ok).toBe(false)
+  expect((await c.post('/setup', { ...owner, code: 'abcd' })).status).toBe(403)
+  const sent = mailbox(deps)
+  deps.ownerEmail += ',other@example.com'
+  expect((await c.post('/setup/email', {})).ok).toBe(false)
+  expect(sent).toHaveLength(0)
+})
+
+test('setup sends only to the configured owner, verifies the address and closes after signup', async () => {
+  const { deps } = await makeDeps()
+  const sent = mailbox(deps)
+  deps.ownerEmail = owner.email
+  const c = client(deps)
+  expect(await (await c.get('/state')).text()).not.toContain(owner.email)
+  expect((await c.post('/setup/email', { email: 'visitor@example.com' })).ok).toBe(true)
+  expect(sent[0]!.to).toEqual([owner.email])
+  const code = codeIn(sent[0]!.text)
+  expect((await c.post('/setup/email', {})).status).toBe(429)
+  expect((await c.post('/setup', { ...owner, email: 'visitor@example.com', code })).status).toBe(403)
+  expect((await c.post('/setup', { ...owner, email: 'Root@example.com', code })).status).toBe(200)
+  expect((await c.post('/setup', { ...owner, code })).ok).toBe(false)
+  expect((await c.post('/setup/email', {})).ok).toBe(false)
+  expect(sent).toHaveLength(1)
+})
+
+test('setup rejects replaced, expired and locked codes', async () => {
+  const { deps, advance } = await makeDeps()
+  const sent = mailbox(deps)
+  deps.ownerEmail = owner.email
+  const c = client(deps)
+  const claim = async (code: string) => expect((await c.post('/setup', { ...owner, code })).status).toBe(403)
+  await c.post('/setup/email', {})
+  advance(61_000)
+  await c.post('/setup/email', {})
+  await claim(codeIn(sent[0]!.text))
+  advance(SIGNIN_CODE_TTL_MS + 1)
+  await claim(codeIn(sent[1]!.text))
+  await c.post('/setup/email', {})
+  for (let i = 0; i < 5; i++) await claim('bad')
+  await claim(codeIn(sent[2]!.text))
 })
 
 test('wrong codes for an unknown email add no rows', async () => {
@@ -346,23 +354,16 @@ test('two admins who demote each other at the same moment: exactly one request w
   expect(admins.length).toBeGreaterThanOrEqual(1)
 })
 
-test('an entry that starts often leaves a live setup code alone', async () => {
-  const { deps, advance } = await makeDeps()
-  const first = await ensureSetupCodeIfNoneLive(deps)
-  expect(first).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
-  expect(await ensureSetupCodeIfNoneLive(deps)).toBeNull()
-  expect((await client(deps).post('/setup', { code: first!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(200)
-  // After setup there is nothing to make. With a dead code and no user, a new one is made.
-  const other = await makeDeps()
-  const code = await ensureSetupCodeIfNoneLive(other.deps)
-  other.advance(24 * 60 * 60 * 1000 + 1)
-  expect(await ensureSetupCodeIfNoneLive(other.deps)).not.toBeNull()
-  expect(code).not.toBeNull()
-  void advance
+test('hosted sign-in without a sender never generates a log credential', async () => {
+  const { deps } = await makeDeps()
+  await seed(deps)
+  await client(deps).post('/signin/email', { email: 'ada@example.com' })
+  expect(await deps.db.selectFrom('login_codes').selectAll().execute()).toEqual([])
 })
 
 test('with no email set up, the log says why no code came, and the caller gets the same answer', async () => {
   const { deps } = await makeDeps()
+  localSetupKey(deps)
   await seed(deps)
   const logs: string[] = []
   vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
@@ -483,4 +484,17 @@ test('on Vercel two different x-forwarded-for values count separately, and x-rea
   // x-real-ip is read first.
   for (let i = 0; i < 5; i++) await post({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': '1.1.1.1' }, 'nope nope nope')
   expect((await post({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': '2.2.2.2' }, PW)).status).toBe(403)
+})
+
+test('failed owner delivery never leaves a usable code or exposes provider errors', async () => {
+  const { deps } = await makeDeps()
+  const sent = mailbox(deps)
+  deps.ownerEmail = owner.email
+  const send = deps.email!.send
+  deps.email!.send = async message => { await send(message); throw new Error('private credential') }
+  const c = client(deps)
+  const result = await c.post('/setup/email', {})
+  expect(result.ok).toBe(false)
+  expect(await result.text()).not.toContain('private credential')
+  expect((await c.post('/setup', { ...owner, code: codeIn(sent[0]!.text) })).status).toBe(403)
 })

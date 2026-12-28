@@ -2,11 +2,28 @@
 
 Start with one server-side feature, such as support chat. You’re done when a request **from that feature** appears in **Calls** under the right app and model.
 
-- **No gateway yet?** [Install it](../README.md#set-it-up-for-your-company) or [give the setup prompt to a coding agent](../SETUP_PROMPT.md).
-- **Already finished the wizard?** Use the access key it just created. Skip to step 2.
+- **No gateway yet?** [Install it](../README.md#set-it-up-for-your-company) or [give the setup prompt to a coding agent](../SETUP_PROMPT.md#1-install-opengateway).
+- **Already finished the wizard?** Reuse its app key. [Check compatibility](compatibility.md) before skipping to step 2.
 - **Joining a team?** Ask your admin for a key limited to your app, its gateway address and an allowed model choice. Have the key delivered through your team’s secret manager.
 
+**Using a coding agent?** [Copy prompt 2](../SETUP_PROMPT.md#2-connect-my-app) into the repository that makes the AI calls.
+
+## Before switching an existing app
+
+Check the [compatibility table](compatibility.md) first. Identify the exact model, routing options, retries and streaming behavior you need to keep. The wizard’s `cheapest` choice is for a first test. It can change an existing app’s model. Keep incompatible routes unchanged and record which requests will be missing from the dashboard.
+
 ## 1. Give the feature its own name and limit
+
+### Choose feature names
+
+List the operations you want to compare, including background jobs. Use one stable name per operation. Each name can have up to five dot-separated parts using lowercase letters, digits and hyphens. Reserve the `gateway` root for OpenGateway.
+
+- Compare a single product’s features with `support.chat` and `support.summary`.
+- For several products or environments, add a consistent prefix such as `myapp.prod.support.chat` or `myapp.test.support.chat`.
+- Keep model names, customer names, IDs and request text out of labels. A model change should leave the feature’s history together.
+- If one call serves several purposes, assign it to one feature. Separate calls for drafting and reviewing can have separate names.
+
+### Register the feature
 
 In **Access → Apps → Add app**, enter a name. Check the short name under **For engineers**. This is the name you’ll see in reports. Dots group related features.
 
@@ -24,13 +41,13 @@ The wizard offers a $20 monthly limit you can edit or leave blank. Apps added la
 
 ## 2. Change three settings in your app
 
-Use a server-side client that supports **OpenAI Chat Completions** and a custom base URL. If your app only supports the Responses API or another protocol, use a Chat Completions adapter in the backend. Keep keys out of browsers, mobile builds, source control and chat.
+Use a server-side client that supports **OpenAI Chat Completions** and a custom base URL. If your app requires a different endpoint, keep its existing route until you have tested an adapter. Keep keys out of browsers, mobile builds, source control and chat.
 
 | App setting | What to enter |
 | --- | --- |
 | Base URL | Copy **Gateway address**, including `/v1` exactly once. Example: `https://gateway.example.com/v1` |
 | API key | The app’s **access key** (`gw_…`). Keep the provider key in OpenGateway. |
-| Model | Copy **Model**. The wizard tests `cheapest`, which can cost money. For a restricted key, use an allowed choice. |
+| Model | For a new test, copy **Model**. For an existing app, preserve its exact model and [check key restrictions](compatibility.md). |
 
 Save the changes and restart or redeploy the app if it reads settings at startup. A key for one exact app needs no extra headers. For a wildcard or multi-app key, send `X-GW-Namespace` with a registered short name on each request. For example, use `X-GW-Namespace: support.chat`.
 
@@ -42,6 +59,8 @@ Save the changes and restart or redeploy the app if it reads settings at startup
 2. As an admin or viewer, open **Calls**. Filter by app and open the new row. Check the time, caller, status, actual model, provider, token counts and cost. A model choice such as `cheapest` can resolve to different models over time.
 3. Open **Overview → Spend by app and model**. Choose the date range and app. Expand a row to see its cost sources, average per call and cached input. **View these calls** opens that exact app, provider, model and time window. Use **Export CSV** in Calls for reconciliation.
 4. Confirm the limit in **Alerts and limits**. If you need email, configure and test the sender in **Settings**.
+
+[Read the cost breakdown](costs.md) · [Add a link in your admin dashboard](operating.md#link-from-your-admin-dashboard)
 
 ![Example showing the expanded cost breakdown for eng.code-review](screenshots/spend.jpg)
 
@@ -60,4 +79,4 @@ In this sample, `eng.code-review` sent 226 calls to Claude Sonnet 4.5 through An
 | Budget exceeded | Read the reset time. Check app, key and shared limits before changing anything. |
 | Timeout or provider error | Inspect **Calls** and the provider’s usage before retrying. The first attempt may have been billed. |
 
-Move one feature at a time. Keep a rollback path while verifying each change. After all direct users of a provider key have migrated, rotate that key in the gateway and retire the old one at the provider. [Production checks](first-real-run.md)
+Move one feature at a time. Keep a rollback path. Retire old credentials only after verifying that no direct route or background job still needs them. [Production checks](first-real-run.md)

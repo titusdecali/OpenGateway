@@ -159,16 +159,17 @@ test('sync: last report, run now with fake sources, auto-approve, score feed att
   expect((await admin.put('/scores/feed', { feed: 'other' })).status).toBe(400)
 })
 
-const alertBody = { name: 'big spend', kind: 'alert', scopeType: 'all', scopeValue: null, metric: 'spend', window: 'day', threshold: 50, recipients: ['ops@example.com'], notifyOwner: false }
+const alertBody = { name: 'big spend', kind: 'alert', scopeType: 'all', scopeValue: null, metric: 'spend', window: 'day', threshold: 50, recipients: ['ada@example.com'], notifyOwner: false }
 
 test('alert rules: create, list, patch, delete, and validation', async () => {
   const { admin } = await setup()
+  expect((await admin.post('/alert-rules', { ...alertBody, recipients: ['outside@example.com'] })).status).toBe(400)
   const made = await admin.post('/alert-rules', alertBody)
   expect(made.status).toBe(200)
   const { id } = await made.json() as any
   const list = await (await admin.get('/alert-rules')).json() as any
   expect(list.rules).toHaveLength(1)
-  expect(list.rules[0]).toMatchObject({ id, name: 'big spend', kind: 'alert', recipients: ['ops@example.com'], enabled: true, window: 'day' })
+  expect(list.rules[0]).toMatchObject({ id, name: 'big spend', kind: 'alert', recipients: ['ada@example.com'], enabled: true, window: 'day' })
   expect((await admin.patch(`/alert-rules/${id}`, { threshold: 75 })).status).toBe(200)
   expect(((await (await admin.get('/alert-rules')).json()) as any).rules[0].threshold).toBe(75)
   expect((await admin.patch(`/alert-rules/${id}`, { threshold: -1 })).status).toBe(400)

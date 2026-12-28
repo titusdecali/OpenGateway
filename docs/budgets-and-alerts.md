@@ -33,7 +33,7 @@ A rule has a scope, a metric, a window, and a threshold.
 | `metric` | `spend` (USD) or `calls`. Calls that were rejected before reaching a provider are not counted. |
 | `window` | `hour`, `day`, or `month` |
 | `threshold` | A number above 0. For `calls`, a whole number. |
-| `recipients` | Up to 20 email addresses. |
+| `recipients` | Up to 20 active member email addresses. Add them in Access → People first. Disabled or removed recipients are skipped at delivery. |
 | `notifyOwner` | `true` also emails the owner. With `actor` and `owner` scopes, a rule can have this and no recipient. |
 
 How the scope works:

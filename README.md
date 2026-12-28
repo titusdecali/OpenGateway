@@ -1,20 +1,54 @@
 # OpenGateway
 
-See which apps and features use which AI models, how many tokens they consume and what they cost in USD. OpenGateway is an open-source gateway you host between your apps and AI providers. It keeps provider keys on the server and lets you set spending limits and alerts.
+**See what each AI feature costs.** OpenGateway is an open-source gateway you host between your apps and AI providers. See which models answered, how many tokens they used and what each request cost. Keep provider keys on the server and set spending limits or alerts.
 
-**Only requests sent through the gateway appear in these totals.** Costs can be reported by the provider, estimated from prices or incomplete. Check your provider for your remaining credit balance and final charges.
+## Start here
 
-[Set up a gateway](#set-it-up-for-your-company) · [Connect an app](docs/integrating.md) · [Copy the AI setup prompt](SETUP_PROMPT.md)
+| What do you need? | Set up with a coding agent | Do it yourself |
+| --- | --- | --- |
+| **I need a gateway** | [Copy prompt 1 · Install OpenGateway](SETUP_PROMPT.md#1-install-opengateway) | [Deploy and create your account](#set-it-up-for-your-company) |
+| **I already have a gateway URL** | [Copy prompt 2 · Connect my app](SETUP_PROMPT.md#2-connect-my-app) | [Connect one feature](docs/integrating.md) |
 
-[![Sample dashboard showing 30 days of spend and usage by app and model](docs/screenshots/overview.jpg)](docs/screenshots/page-overview.jpg)
+**Starting from scratch?** Use prompt 1 in this repository. Once the dashboard works, use prompt 2 in your app’s repository. Keep passwords, setup codes and keys out of chat.
+
+[How to read spending](docs/costs.md) · [Sign in or recover a password](docs/sign-in.md#sign-in-help) · [Update an installation](docs/operating.md#upgrade-an-existing-installation)
+
+## Where did the money go?
+
+In this sample, **$58.35** was recorded over 30 days. Open **Overview** to see how spend changed, then expand a row under **Spend by app and model** to investigate.
+
+[![Sample dashboard with 30 days of AI spend, a daily chart and feature totals](docs/screenshots/overview.jpg)](docs/screenshots/page-overview.jpg)
+
+Only requests sent through the gateway appear in these totals. Costs can be provider-reported, estimated or incomplete. Check your provider for remaining credits and final charges.
+
+## Name features before connecting them
+
+Give each operation you want to compare a short, stable name. For example, a translation app might use these names.
+
+| Feature | App name in OpenGateway |
+| --- | --- |
+| Translate a website | `myapp.translation.page` |
+| Review a translation | `myapp.translation.review` |
+| Translate a chat message | `myapp.livechat.message` |
+
+Register the names you use. A limit on `myapp.translation` can cover both page translation and review. Keeping the model out of the name lets you compare the same feature across model changes. [Naming guide](docs/integrating.md#choose-feature-names)
 
 ## Set it up for your company
 
 Choose a host. The walkthrough below covers Cloudflare and local Docker. For a VM, Railway, Vercel, AWS, Google Cloud, Azure or Fly.io, follow the [host guide](docs/hosts/) and return at step 2. If you already have a gateway, [connect your first app](docs/integrating.md).
 
+**Before you start**, choose a working owner inbox and [email delivery method](docs/email.md). Have a provider key ready for the wizard test, which can cost money. Already invited? [Sign in instead](docs/sign-in.md#sign-in-help).
+
 ### 1. Deploy
 
 **Local trial with Docker Compose**
+
+Install Docker with Compose. If you don't have this repository yet, open a private terminal and run:
+
+```sh
+git clone https://github.com/titusdecali/OpenGateway.git
+cd OpenGateway
+```
 
 For a new installation, open a private terminal in the repository. Keep any existing secrets and database intact. Skip key generation if you already have a configured `deploy/.env`.
 
@@ -25,10 +59,18 @@ openssl rand -base64 32   # GW_MASTER_KEY
 openssl rand -hex 24      # POSTGRES_PASSWORD
 ```
 
-Paste each generated value into its matching field in `deploy/.env`. Back up the master key privately. Then start the gateway and check its health.
+Paste each generated value into its matching field in `deploy/.env`. Back up the master key privately. For this local trial only, add these lines to `deploy/.env`. The local Mailpit inbox catches all messages, so no real email leaves the machine. On a server, use [real email](docs/email.md) instead.
+
+```dotenv
+GW_OWNER_EMAIL=owner@example.org
+EMAIL_FROM=gateway@example.org
+SMTP_URL=smtp://mailpit:1025
+```
+
+Start the gateway and check its health.
 
 ```sh
-docker compose up -d --build
+docker compose --profile dev up -d --build
 curl http://localhost:8787/healthz
 ```
 
@@ -36,22 +78,31 @@ Once you see `{"ok":true}`, open [local setup](http://localhost:8787/admin). [Do
 
 **Hosted on Cloudflare**
 
-Read the [Cloudflare guide](docs/hosts/cloudflare.md) first. The default setup stores the generated encryption key in D1 alongside the encrypted data. You can configure a separate Worker secret instead. Open private logs before visiting the site so you can retrieve the setup code.
+**No domain required.** The installer can set up a free `@agentmail.to` sender for sign-in codes and spend alerts. Have your owner inbox, Cloudflare account, Node 22+ and pnpm ready. Run from the repository root.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/titusdecali/OpenGateway)
+```sh
+pnpm install
+pnpm exec wrangler login
+pnpm setup:cloudflare
+```
 
-The button creates a repository and starts deployment. Its GitHub step remains unverified. The guide includes manual deployment instructions.
+Select **1 · AgentMail**. Approve account creation and enter the emailed verification code in your private terminal. The installer uploads sender settings as Worker secrets. The [free plan and new-account limits](docs/email.md#free-sender-without-a-domain) suit small teams. To send from your own domain instead, select **2 · Cloudflare**.
+
+The [guided install](docs/hosts/cloudflare.md#guided-install) stores the master key in D1. For a separate key or an existing Worker, use the [manual guide](docs/hosts/cloudflare.md#steps-by-hand).
 
 ### 2. Claim the first account
 
-Open the gateway’s **/admin** page. Find the latest **Setup code** in the private server log. It works once and expires after 24 hours.
-
-- **Cloudflare** — Open your Worker’s **Logs** and search for `Setup code`. [Where to look](docs/hosts/cloudflare.md#check-that-it-works)
-- **Docker** — From `deploy/`, run `docker compose logs gateway | grep "Setup code" | tail -1` in your own terminal.
-
-Enter the code, your name, email and a password of at least 10 characters. Save the password and select **Create account**. Keep the code and logs out of chat.
+Open **/admin** and choose **Send setup code**. Use the owner address set on the host. Check that inbox, or [local Mailpit](http://localhost:8025) for the Docker trial. Enter the latest code within 10 minutes, your name and a unique password of 10–200 characters. Save it before selecting **Create account**.
 
 ![Step 1: create your account](docs/screenshots/setup-1-claim.jpg)
+
+#### Set up recovery before you sign out
+
+Your setup code confirms the owner inbox can receive mail. Keep your first session open. In a private window, choose **Sign in with email code** and confirm you can sign in. To replace a forgotten password, go to **Your account → Password** within 10 minutes of code sign-in.
+
+![Test delivery to the administrator from the completed account step](docs/screenshots/setup-email.jpg)
+
+[Sign-in help](docs/sign-in.md#sign-in-help) · [Email options and troubleshooting](docs/email.md)
 
 ### 3. Add your AI provider key
 
@@ -61,7 +112,7 @@ Pick a provider, open its **Get a key** link, create a key there, and paste it i
 
 ### 4. Choose the models your team can use
 
-**Allow all models** is the simple choice. **Choose models** lets you turn them on one by one.
+Use **Choose models** to start with just the models your app needs. **Allow all models** also enables newly discovered models.
 
 ![Step 3: choose the models](docs/screenshots/setup-3-models.jpg)
 
@@ -71,7 +122,9 @@ Name one app or feature, such as “Website chat”. Review its monthly limit (d
 
 ![Step 4: connect your first app](docs/screenshots/setup-4-app.jpg)
 
-Save the **access key** immediately. It appears once. Copy the **gateway address** and **model** into your app’s server settings. Confirm the test succeeded and the limit was saved. [Verify the connection from your app](docs/integrating.md).
+Save the **access key** immediately. It appears once. Keep the **gateway address** and **model** with your configuration. Confirm the test succeeded and the selected limit was saved.
+
+**Next, connect the actual app.** [Copy prompt 2](SETUP_PROMPT.md#2-connect-my-app) into your app project or [follow the manual steps](docs/integrating.md). The wizard test only verifies the provider connection.
 
 <img src="docs/screenshots/setup-5-done-phone.jpg" alt="Setup on a phone" width="260">
 
@@ -79,11 +132,9 @@ Save the **access key** immediately. It appears once. Copy the **gateway address
 
 ### 6. Set up email
 
-Without a sender, sign-in codes can appear in server logs. Keep logs private. Before inviting others, configure and test delivery.
+Before inviting anyone, verify that your sender allows delivery to teammates. With native Cloudflare sending on Workers Free, verify each recipient in Cloudflare first. [Check provider requirements](docs/email.md).
 
-- **Resend or Postmark** — Open **Settings → Email**, enter the API key and verified sender address, then select **Save and send test email**. Confirm it arrives.
-- **Cloudflare email** — Follow the [Cloudflare email steps](docs/hosts/cloudflare.md). This requires a configured sender domain and redeployment.
-- **Amazon SES or SMTP** — Follow the [email configuration guide](docs/configuration.md).
+Use **Alerts and limits → New alert** to choose a threshold, period and active members. A test email does not create a rule.
 
 ### 7. Add your team
 
@@ -98,7 +149,7 @@ People sign in with an email code, a password, or single sign-on. Everyone has a
 
 ### 8. Set spending caps and alerts for the whole business
 
-The optional monthly limit from step 5 applies to that app and its children. On **Alerts and limits**, add a cap or an alert for the whole business, for a namespace, or for a person, and say who gets the email. Also set a spending limit in each provider's own account; [the honest limit](#the-honest-limit) below says why. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
+The optional monthly limit from step 5 applies to that app and its children. On **Alerts and limits**, add a cap or an alert for the whole business, for a namespace, or for a person, and say who gets the email. Also set a spending limit in each provider's own account; [the limitations](#what-the-gateway-can-measure) below says why. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
 
 ### Before sharing access
 
@@ -108,15 +159,13 @@ The optional monthly limit from step 5 applies to that app and its children. On 
 - [ ] You compared recorded usage with the provider and reviewed incomplete costs.
 - [ ] You checked limits for the app, the whole gateway and the provider account.
 
-Review [the limitations](#the-honest-limit) and [production checks](docs/first-real-run.md) before moving live traffic.
+Review [the limitations](#what-the-gateway-can-measure) and [production checks](docs/first-real-run.md) before moving live traffic.
 
 ## Use it in your app
 
-In the API, an app is a namespace, an access key is a gateway token, and a model choice is a tier.
+**Existing app?** [Check compatibility](docs/compatibility.md) before changing its URL. A tier such as `cheapest` can change the model. OpenRouter’s `provider` and `reasoning` objects are not forwarded. Keep the existing route if you rely on unsupported behavior.
 
-Say one product calls AI from three parts: a support chat widget, a script that reads invoices, and a nightly report. Give each its own namespace, its own access key, and its own spending limit, so one runaway part cannot spend another part's budget, and the dashboard can tell them apart.
-
-On **Access > Apps**, select **Add app** for each feature. This creates its access key and sends a test message. Save the key and set limits in **Alerts and limits**. Use **Access > Access keys** for additional keys or narrower permissions. [See the integration checklist](docs/integrating.md).
+In the API, an app is a namespace, its access key is a gateway token and a model choice is a tier. [Connect one feature](docs/integrating.md) before switching more traffic.
 
 ### Call it
 
@@ -188,34 +237,37 @@ Every error comes back with a `code`, a `message`, and a `fix`. The ones an app 
 
 The full list, with every other code, is in [docs/envelope.md](docs/envelope.md#errors).
 
-### See all AI usage
+<a id="see-all-ai-usage"></a>
 
-**Overview → Spend by app and model** shows where the money went. Expand a row to see provider-reported and estimated USD, cached tokens and average cost. Select **View these calls** to inspect that app, model, provider and time range.
+### Explore recorded AI usage
 
-![Expanded sample showing $18.65 estimated for eng.code-review and two incomplete calls](docs/screenshots/spend.jpg)
+**Which feature spent the most?** In this sample, `eng.code-review` recorded $18.65 across 226 calls. Two costs are incomplete. [Read the breakdown](docs/costs.md).
 
-**Calls** lists every call: which app, which model answered, how much it cost, and every model it tried first.
+![Expanded app row showing provider, model, cached tokens and estimated spend](docs/screenshots/spend.jpg)
 
-![The Calls page](docs/screenshots/page-logs.jpg)
-![The Calls page with one call opened](docs/screenshots/page-logs-detail.jpg)
+**What did one request cost?** Select **View these calls** and open a row. This example shows a $0.09 estimate based on the model’s prices.
 
-**Access > Access keys** lists keys and applicable spending limits.
+![Code review call showing its model, token counts, cost and response time](docs/screenshots/call-detail.jpg)
 
-![Access keys and their spending limits](docs/screenshots/page-access-tokens.jpg)
+<details>
+<summary>Which models will my app use?</summary>
 
-**Models > Model choice** shows which model each tier picks right now, and its fallbacks.
+**Models → Model choice** shows the current model and fallbacks for each tier. [How model selection works](docs/tiers-and-catalog.md)
 
-![Model choices](docs/screenshots/page-models-tiers.jpg)
+![Model choices and fallback models](docs/screenshots/page-models-tiers.jpg)
 
-**Alerts and limits** is where the business-wide caps and alerts from above live, with their history.
+</details>
 
-![Alerts and spending limits](docs/screenshots/page-alerts.jpg)
+<details>
+<summary>How do I catch unexpected spending?</summary>
 
-**Ask** (press it, or `/`, on any page) answers a question such as "what did we spend this week, by app?", with a chart when that helps. It costs a small AI call of its own, logged under `gateway.insights`, and an admin turns it on in Settings. See [docs/dashboard.md](docs/dashboard.md).
+**Alerts and limits** shows active rules. An alert notifies you. A spending limit can block new calls. [How spending limits work](docs/budgets-and-alerts.md)
 
-![Ask: a question answered with a chart](docs/screenshots/page-ask.jpg)
+![Alert rules and progress toward a monthly limit](docs/screenshots/page-alerts.jpg)
 
-The dashboard works on phones, and in Korean and English.
+</details>
+
+[Inspect access keys](docs/screenshots/page-access-tokens.jpg) · [Explore reports and Ask](docs/dashboard.md) · [See a sample answer](docs/screenshots/page-ask.jpg)
 
 ## The gw command line
 
@@ -259,13 +311,13 @@ flowchart LR
 
 A call comes in with a token, a namespace, and a tier. The gateway checks the token, the caps, and the rules, picks a model, takes the provider key from the vault, calls the provider (and falls back to the next model if it fails), writes one log row, and returns the answer. Alerts and caps read the log.
 
-## The honest limit
+<a id="the-honest-limit"></a>
 
-Read this before you hand out access keys.
+## What the gateway can measure
 
-- **An access key can spend money.** Whoever holds one can spend through the gateway, up to the apps, model choices and spending limits on that key. They cannot read or leak the provider key. Because the key can spend, **spending limits and alerts are the real guard.** Set a daily and a monthly limit on every key that can reach a paid model, add limits for the whole business, and set a limit at each provider too. Limits count recorded spend only, so they can undercount. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
-- **A tool that cannot use a custom base URL cannot use the gateway.** The gateway only works where the caller can point at its address and send an access key. Do not solve this by handing out the raw provider key. That removes the vault, the log, and the caps. Use a tool that accepts a base URL, or put a small proxy in front of that tool.
-- **The gateway does not read prompts or answers into its log.** It also cannot see what a caller does with an answer. Rules check the request only, and they have gaps. See [docs/rules.md](docs/rules.md) and [docs/security.md](docs/security.md).
+- **Coverage.** The gateway measures requests routed through it. It cannot see direct provider calls. [Check your app’s API](docs/compatibility.md).
+- **Costs.** Anyone holding an active app key can spend within its permissions. Caps use recorded spend, so missing charges or in-flight calls can put you over a limit. [Understand costs](docs/costs.md) and [set alerts](docs/budgets-and-alerts.md).
+- **Privacy.** The gateway does not store prompt and response bodies in the call log. Provider errors can include fragments of input. Keep private information out of labels and metadata, and restrict access to logs. [Security guide](docs/security.md).
 
 ## What has been tested for real
 
@@ -290,6 +342,11 @@ Read this before you hand out access keys.
 [docs/first-real-run.md](docs/first-real-run.md) is the owner's checklist for the rows marked not run. Verify the host, providers and features you plan to use before relying on them in production.
 
 ## Documentation
+
+- [Choose a setup prompt](SETUP_PROMPT.md) for a new installation or an existing app.
+- [Check API compatibility](docs/compatibility.md) before changing live traffic.
+- [Read costs and investigate missing charges](docs/costs.md).
+- [Configure a custom domain, add an admin link or upgrade](docs/operating.md).
 
 **Set up**
 
@@ -317,7 +374,6 @@ Read this before you hand out access keys.
 - [docs/adding-a-provider.md](docs/adding-a-provider.md): add a provider adapter and a catalog source.
 - [docs/first-real-run.md](docs/first-real-run.md): checks that need a real key or account, as a checklist.
 - [DECISIONS.md](DECISIONS.md): choices made where the spec was open, and what was cut.
-- [SETUP_PROMPT.md](SETUP_PROMPT.md): a prompt for a coding agent that sets the gateway up.
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md), and the [LICENSE](LICENSE).
 
 ## Packages

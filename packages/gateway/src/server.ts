@@ -3,7 +3,6 @@ import { serve } from '@hono/node-server'
 import { SOURCES } from './catalog/sources'
 import { parseOpenRouterModels } from './catalog/sources/openrouter'
 import { getJson, type CatalogSource } from './catalog/sources/types'
-import { ensureSetupCode } from './admin/signin'
 import { ensureInstance } from './instance'
 import { createApp } from './app'
 import { dashboardFromDir, pickSender } from './boot'
@@ -28,6 +27,13 @@ function exitWith(message: string): never {
 // Check every setting before the database is opened.
 const config = readConfig(process.env)
 if (!config.ok) exitWith(config.message)
+if (process.env.GW_LOCAL_SETUP_KEY) {
+  const key = process.env.GW_LOCAL_SETUP_KEY
+  if (!config.publicUrl || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(config.publicUrl).hostname)
+      || !/^[a-zA-Z0-9_-]{32,128}$/.test(key) || process.env.GW_OWNER_EMAIL) {
+    exitWith('GW_LOCAL_SETUP_KEY requires a loopback PUBLIC_URL, no GW_OWNER_EMAIL and a random 32–128 character key.')
+  }
+}
 let masterKey: MasterKey
 try {
   masterKey = await masterKeyFromSpec(config.masterKey, { env: process.env, fetch: globalThis.fetch })
@@ -59,6 +65,7 @@ if (applied > 0) console.log(`Applied ${applied} database migration(s).`)
 // Every deferred promise is tracked, so a stop can wait for it.
 const work = new DeferredWork()
 const deps: Deps = {
+  ownerEmail: process.env.GW_OWNER_EMAIL, localSetupKey: process.env.GW_LOCAL_SETUP_KEY,
   db,
   masterKey,
   fetch: globalThis.fetch,
@@ -79,10 +86,6 @@ const deps: Deps = {
 Object.assign(deps, await deps.site!.get(deps))
 
 await ensureInstance(db, Date.now())
-// While no user exists, the first admin can also be created with a one-time code. It is printed here and nowhere else.
-const setupCode = await ensureSetupCode(deps)
-if (setupCode) console.log(`Setup code: ${setupCode} (open ${config.publicUrl ?? `http://localhost:${config.port}`}/admin to finish setup)`)
-
 // The built dashboard. The folder is missing until `pnpm --filter @ai-gateway/dashboard build` has run.
 // The path works from the source (src/server.ts) and from the bundle (dist/server.js): both sit one
 // folder below packages/gateway, so the dashboard is two folders up from either. The Docker image keeps this layout.

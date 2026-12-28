@@ -29,7 +29,7 @@ Use this on one machine that has Docker: a laptop, a VM, or a server. It starts 
 
    If port 8787 is busy, change the mapping in `deploy/docker-compose.yml` to `127.0.0.1:18787:8787` and set `PUBLIC_URL=http://localhost:18787` in `deploy/.env`. Use port 18787 in the URLs below. Leave the container port at 8787.
 
-4. Start it.
+4. Set [owner email and delivery](../email.md) in `deploy/.env` before signup. For a private trial, use the Mailpit instructions below instead of this command.
 
    ```
    docker compose up -d --build
@@ -37,13 +37,7 @@ Use this on one machine that has Docker: a laptop, a VM, or a server. It starts 
 
    The first build takes a few minutes. Expected end of the output: the three lines `Container ... Started` or `Healthy` for `postgres` and `gateway`.
 
-5. To also catch emails in a local inbox, add the dev profile and set `SMTP_URL=smtp://mailpit:1025` and `EMAIL_FROM=gateway@example.com` in `deploy/.env`.
-
-   ```
-   docker compose --profile dev up -d
-   ```
-
-   Read the mail at http://localhost:8025.
+For a local trial, use `docker compose --profile dev up -d` with `GW_OWNER_EMAIL=owner@example.org`, `EMAIL_FROM=gateway@example.org` and `SMTP_URL=smtp://mailpit:1025` in `deploy/.env`. Open http://localhost:8025 for the inbox. This catches every message locally.
 
 ## How jobs run
 
@@ -61,13 +55,7 @@ curl http://localhost:8787/healthz
 
 Expected: `{"ok":true}`. If you get `{"ok":false}` with status 503, the gateway cannot reach Postgres. Run `docker compose logs postgres gateway`.
 
-Open http://localhost:8787/admin. Enter your name, email, password and the latest one-time setup code. Read the code privately from the `deploy/` directory.
-
-```
-docker compose logs gateway | grep "Setup code" | tail -1
-```
-
-Expected: a line like `Setup code: ABCD-EFGH (open http://localhost:8787/admin to finish setup)`. Type the code on the setup page.
+Open http://localhost:8787/admin. Choose **Send setup code**. Check the configured owner inbox and enter the code within 10 minutes. [Verify recovery](../email.md#verify-it-works).
 
 Stop and start again. Your data stays in the `pgdata` volume:
 

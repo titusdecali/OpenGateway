@@ -16,7 +16,7 @@ Whoever holds both the database and the master key can read every provider key. 
 
 With a key store (AWS KMS or Google Cloud KMS), the gateway keeps each unwrapped data key in memory for 5 minutes (at most 500 keys) so a call needs no key-store request. A retired or deleted key row is dropped from that cache at once. Every key-store request has a 5 second time limit.
 
-No provider key, gateway token, session, or sign-in code is written to a log, a response, or an error message. Provider errors are cut to 500 characters, and the provider key is removed from them (also when the key is cut off at the end of the text). Messages about settings name the variable and never print its value.
+In hosted mode, no provider key, gateway token, session, or sign-in code is written to a log, a response, or an error message. Provider errors are cut to 500 characters, and the provider key is removed from them (also when the key is cut off at the end of the text). Messages about settings name the variable and never print its value.
 
 ## What is logged
 
@@ -42,7 +42,7 @@ Two fields hold text that you or the provider supply:
 
 Logs are deleted after 400 days by default. The shortest setting is 32 days. See [configuration.md](configuration.md).
 
-The server's own console log holds one line per start and per failed job, and **the sign-in and setup codes in some cases (see below)**. It holds no prompt and no key.
+Hosted gateways do not print setup or sign-in codes. See the local development exception below.
 
 ## The `gw` tool
 
@@ -55,11 +55,11 @@ The session lives only in `session.json` (mode 0600). The tool refuses an `http:
 - Only admins add provider keys, namespaces, users, rules, and caps.
 - Turning a user off, or changing their role, ends their sessions at once. A token made by or for a user who is turned off stops working.
 
-## Read this: sign-in codes can be printed to the server log
+## Protect the owner inbox
 
-If no email sender is set up, the gateway prints each email sign-in code to the server log: `OpenGateway sign-in code for <email>: ABCD-EFGH`. The first-run setup code is also printed there. This is how the first admin gets in with no email.
+The installer configures one owner address on the host. The first administrator must prove access to that inbox. Protect host settings and the email account. Later changes to the owner variable cannot reset or transfer an existing account.
 
-**Anyone who can read the server log can then sign in as any user whose email address they know**, including an admin. The log may be visible to your host's support staff, to a log service, or to every engineer on a shared cluster. Before you give anyone access to the log, set up an email sender, or set up single sign-on. Both are in [configuration.md](configuration.md) and [sign-in.md](sign-in.md). The setup code works once, and only until the first admin exists.
+Only an explicit private Node trial with `GW_LOCAL_SETUP_KEY` and a loopback public URL permits setup without email. Without a sender, this mode prints sign-in codes to the console. Anyone with those logs could impersonate a member. Never expose this mode to other users.
 
 ## A gateway token can spend money
 

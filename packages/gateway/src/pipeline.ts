@@ -38,8 +38,10 @@ export interface Deps {
   site?: import('./site').SiteSource
   /** The From address of emails the gateway sends. Null when it is not set. */
   emailFrom: string | null
-  /** True on hosts that cannot be restarted by the owner (Workers, Vercel). A used-up setup code is then renewed from the log within the hour. */
-  setupCodeRenews?: boolean
+  /** Chosen by the deployer. Never accept an owner address from the public setup form alone. */
+  ownerEmail?: string
+  /** Explicit loopback-only Node development mode. Never set on hosted runtimes. */
+  localSetupKey?: string
   /** Where the caller's address comes from. Absent means a plain Node server: the socket address. */
   clientIp?: ClientIpSource
   /** OIDC sign-in providers that are set up, by name. Absent or empty when none is. */

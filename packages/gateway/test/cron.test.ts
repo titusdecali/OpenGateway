@@ -117,21 +117,9 @@ test('postgres options: the connection limit is passed on', () => {
   expect(openPostgresOptions('postgres://u:p@h/db', { max: 2 }).options.max).toBe(2)
 })
 
-test('jobs route on a host with no restart renews a setup code that ten wrong tries used up, once an hour', async () => {
-  const { deps, advance } = await makeDeps()
-  deps.setupCodeRenews = true
-  const logs: string[] = []
-  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
-  const { ensureSetupCode } = await import('../src/admin/signin')
-  const first = await ensureSetupCode(deps)
+test('scheduled jobs never issue first-owner credentials', async () => {
+  const { deps } = await makeDeps()
   const app = createApp(deps, { cronSecret: SECRET })
-  const setup = (code: string) => app.request('/admin/api/setup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify({ code, email: 'a@example.com', name: 'A', password: 'correct horse battery' }) })
-  for (let i = 0; i < 10; i++) expect((await setup('AAAA-AAAA')).status).toBe(403)
-  await post(app, { authorization: `Bearer ${SECRET}` })
-  expect(logs.filter((l) => l.startsWith('Setup code: '))).toEqual([])
-  advance(60 * 60 * 1000 + 1)
-  await post(app, { authorization: `Bearer ${SECRET}` })
-  const fresh = /Setup code: (\S+)/.exec(logs.find((l) => l.startsWith('Setup code: '))!)![1]!
-  expect(fresh).not.toBe(first)
-  expect((await setup(fresh)).status).toBe(200)
+  expect((await post(app, { authorization: `Bearer ${SECRET}` })).status).toBe(200)
+  expect(await deps.db.selectFrom('login_codes').selectAll().execute()).toEqual([])
 })

@@ -1,5 +1,7 @@
 # Run on a plain VM (Compose behind Caddy)
 
+For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+
 Use this for one Linux VM that you control, with a domain name. Caddy gets the HTTPS certificate and passes requests to the gateway.
 
 ## What you need
@@ -41,10 +43,9 @@ In `deploy/.env` on the VM. Set the file mode so only your user can read it: `ch
 
 ```
 curl https://gateway.example.com/healthz
-docker compose -f deploy/docker-compose.yml logs gateway | grep "Setup code"
 ```
 
-Expected: `{"ok":true}`, then the setup code line. Open `https://gateway.example.com/admin` and use the code.
+Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
 
 ## Not run here
 

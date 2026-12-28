@@ -20,7 +20,7 @@ Use this checklist for the host, providers and features you actually enable. The
 | Each judge adapter (`chat`, `jev`) | Not run | `POST /admin/api/rules/test` with a judged rule returns a hit with the expected `p_yes`; cost shows under the namespace `gateway.rules`. See [rules.md](rules.md). |
 | `ccusage` on a real machine (`gw usage import`) | Not run | `gw usage import --dry-run` finds real rows; importing twice replaces, not duplicates. See [local-usage.md](local-usage.md) and [cli.md](cli.md). |
 | Single sign-on (Google, Microsoft, Okta) | Not run | Clicking the provider's button lands you on the dashboard, signed in with your role. See [sign-in.md](sign-in.md). |
-| A real email sender (Resend, Postmark, SMTP, SES) | Not run | A sign-in code and an alert breach both arrive by email, and the server log prints no code once a sender works. |
+| A live email sender (AgentMail, Cloudflare, Resend, Postmark, SMTP, SES) | Not run | A sign-in code and an alert breach both arrive by email, and the server log prints no code once a sender works. |
 | Master key from AWS KMS or Google Cloud KMS | Not run | A call works, still works after a restart, and `rotate-master-key` prints "Done". See [configuration.md](configuration.md). |
 
 ## Each host

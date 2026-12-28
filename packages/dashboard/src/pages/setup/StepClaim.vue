@@ -19,6 +19,8 @@ const SUGGESTED_LENGTH = 20
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
 
 const needsCode = computed(() => session.state?.setupNeedsCode === true)
+const mode = computed(() => session.state?.setupMode)
+const sent = ref(false)
 const code = ref('')
 const email = ref('')
 const name = ref('')
@@ -37,7 +39,7 @@ function checkFilled(): boolean {
     name: name.value.trim() ? null : t('Enter your name.'),
     email: email.value.trim() ? null : t('Enter your email address.'),
     password: pw === '' ? t('Enter a password.') : pw.length < MIN_PASSWORD ? t('Use at least 10 characters.') : null,
-    code: needsCode.value && !code.value.trim() ? t('Enter the setup code from the server log.') : null,
+    code: needsCode.value && !code.value.trim() ? t('Enter the code.') : null,
   }
   return Object.values(missing.value).every((m) => m === null)
 }
@@ -69,6 +71,19 @@ function onToggleShown() {
   shown.value = !shown.value
 }
 
+async function sendCode() {
+  busy.value = true
+  error.value = null
+  try {
+    await api('/setup/email', { body: {}, handle401: true })
+    sent.value = true
+  } catch (e) {
+    if (e instanceof ApiError) error.value = e
+  } finally {
+    busy.value = false
+  }
+}
+
 async function onClaim() {
   if (!checkFilled()) return
   busy.value = true
@@ -93,7 +108,12 @@ async function onClaim() {
 </script>
 
 <template>
-  <form class="step-form" novalidate @submit.prevent="onClaim">
+  <div v-if="mode !== 'email' && mode !== 'local'" class="step-form">
+    <p class="callout">{{ mode === 'missing_owner' ? t('Set GW_OWNER_EMAIL to the first administrator’s email on your host.') : t('Connect a sender on your host to verify the owner and enable password recovery.') }}</p>
+    <p>{{ t('For a new Worker, run pnpm setup:cloudflare. For an existing deployment, follow the email guide, then reload this page.') }}</p>
+    <a class="card-link" href="https://github.com/titusdecali/OpenGateway/blob/main/docs/email.md">{{ t('Open email setup guide') }}</a>
+  </div>
+  <form v-else class="step-form"  novalidate @submit.prevent="onClaim">
     <div class="pair">
       <GwField v-slot="{ id, describedBy, invalid }" :label="t('Your name')" :error="missing.name">
         <input :id="id" v-model="name" class="input" type="text" autocomplete="name" required :aria-describedby="describedBy" :aria-invalid="invalid">
@@ -120,16 +140,18 @@ async function onClaim() {
         <button v-else type="button" class="btn outline" @click="onSuggest">{{ t('Suggest a strong password') }}</button>
       </div>
     </GwField>
-    <p v-if="suggested" class="callout" role="note">
-      {{ t('Save this password now. Let your browser save it, or keep it in a password manager. You need it to sign in.') }}
-    </p>
+    <p v-if="suggested" class="callout" role="note">{{ t('Save this password in your password manager.') }}</p>
+    <div v-if="mode === 'email'">
+      <button class="btn outline" type="button" :disabled="busy" @click="sendCode">{{ sent ? t('Send a new code') : t('Send setup code') }}</button>
+      <p v-if="sent" class="muted" role="status">{{ t('Check the owner inbox. Use the latest code within 10 minutes. You can resend after one minute.') }}</p>
+    </div>
     <GwField
-      v-if="needsCode" v-slot="{ id, describedBy, invalid }" :label="t('Setup code')"
-      :hint="t('Printed in the server log when the gateway starts. It works for 24 hours.')"
+      v-if="needsCode" v-slot="{ id, describedBy, invalid }" :label="mode === 'local' ? t('Local setup key') : t('Setup code')"
+      :hint="mode === 'local' ? 'GW_LOCAL_SETUP_KEY' : undefined"
       :error="missing.code ?? (error?.code === 'forbidden' ? error : null)"
     >
       <input
-        :id="id" v-model="code" class="input code" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters"
+        :id="id" v-model="code" class="input code" :type="mode === 'local' ? 'password' : 'text'" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters"
         required :aria-describedby="describedBy" :aria-invalid="invalid"
       >
     </GwField>

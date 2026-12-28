@@ -7,6 +7,7 @@
 //   node scripts/screens.mjs [out-dir] [--only=setup|pages] [--light]      (default out-dir: ./screens)
 //   Dark is the dashboard's default theme. --light takes the same screens in the light theme.
 
+import { createServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -76,8 +77,38 @@ async function shoot(page, name, { phone = true } = {}) {
     await page.setViewportSize(DESKTOP)
   }
 }
+// Loopback-only SMTP sink for the real owner verification flow. Never forward mail.
+let ownerCode
+const sink = createServer(socket => {
+  socket.setEncoding('utf8')
+  socket.write('220 localhost ready\r\n')
+  let buffer = '', body = null
+  socket.on('data', chunk => {
+    buffer += chunk
+    while (buffer.includes('\r\n')) {
+      const line = buffer.slice(0, buffer.indexOf('\r\n'))
+      buffer = buffer.slice(line.length + 2)
+      if (body !== null) {
+        if (line !== '.') { body += line; continue }
+        ownerCode = /code is ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(body.replaceAll('=', ''))?.[1]
+        body = null
+      } else if (line === 'DATA') {
+        body = ''
+        socket.write('354 send message\r\n')
+        continue
+      } else if (line === 'QUIT') { socket.end('221 bye\r\n'); return }
+      socket.write('250 OK\r\n')
+    }
+  })
+})
+await new Promise(resolve => sink.listen(0, '127.0.0.1', resolve))
+sink.unref()
 async function gateway(db) {
   const env = { GW_DEV_FAKE_PROVIDER: '1', DATABASE_URL: `sqlite:${join(tmp, db)}`, GW_MASTER_KEY: masterKey, PORT: String(PORT) }
+  Object.assign(env, { PUBLIC_URL: BASE, AGENTMAIL_API_KEY: '', RESEND_API_KEY: '', POSTMARK_SERVER_TOKEN: '', SES_REGION: '',
+    GW_OWNER_EMAIL: '', GW_LOCAL_SETUP_KEY: '', SMTP_URL: '', EMAIL_FROM: '' }, db === 'setup.db'
+    ? { GW_OWNER_EMAIL: OWNER.email, EMAIL_FROM: 'noreply@example.com', SMTP_URL: `smtp://127.0.0.1:${sink.address().port}` }
+    : { GW_LOCAL_SETUP_KEY: webcrypto.randomUUID() })
   const gw = start(['src/server.ts'], env)
   await waitFor(`${BASE}/healthz`).catch((e) => { console.error(gw.out.text); throw e })
   return { gw, env }
@@ -96,9 +127,17 @@ if (ONLY === 'all' || ONLY === 'setup') {
   await page.getByRole('button', { name: 'Suggest a strong password' }).click()
   await shoot(page, 'setup-1-claim-suggested')
   await page.getByLabel('Password').fill(OWNER.password)
-  await page.getByLabel('Setup code').fill(gw.out.text.match(/Setup code: ([A-Z0-9-]+)/)[1])
+  const request = page.waitForResponse(r => r.url().endsWith('/setup/email'))
+  await page.getByRole('button', { name: 'Send setup code' }).click()
+  if (!(await request).ok() || !ownerCode) throw new Error('Owner verification email did not arrive')
+  await page.getByLabel('Setup code').fill(ownerCode)
   await page.getByRole('button', { name: 'Create account' }).click()
   await page.waitForTimeout(1000)
+  const recovery = page.getByText('Test recovery email and alerts', { exact: true })
+  await recovery.click()
+  await page.getByRole('button', { name: 'Send a test email' }).waitFor()
+  await shoot(page, 'setup-email')
+  await recovery.click()
   await shoot(page, 'setup-2-key')
   await page.getByRole('combobox').first().click()
   await page.getByRole('option', { name: /Fake provider/ }).click()
@@ -164,9 +203,9 @@ if (ONLY === 'all' || ONLY === 'pages') {
   const page = await ctx.newPage()
   // Sign in with an email code. Email is not set up here, so the gateway prints the code to its log.
   await page.goto(`${BASE}/admin/signin`)
-  await page.getByRole('button', { name: /Sign in with an email code/ }).click()
+  await page.getByRole('button', { name: /Sign in with a server log code/ }).click()
   await page.getByLabel('Email').fill('dev@example.com')
-  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.getByRole('button', { name: 'Generate server log code' }).click()
   await page.waitForTimeout(800)
   const code = gw.out.text.match(/sign-in code for dev@example\.com: ([A-Z0-9-]+)/)?.[1]
   if (!code) throw new Error(`No sign-in code in the log:\n${gw.out.text}`)
@@ -194,7 +233,11 @@ if (ONLY === 'all' || ONLY === 'pages') {
       await table.screenshot({ path: join(OUT, 'spend.jpg'), quality: 92 })
       await table.getByRole('link').first().click()
       await page.waitForURL('**/admin/logs?**')
-      await page.locator('tbody tr').first().waitFor()
+      // Follow the expanded spend row so the guide shows the same feature in Calls.
+      await page.locator('table tbody tr').first().click()
+      await page.getByRole('dialog').waitFor()
+      await page.waitForLoadState('networkidle')
+      await page.screenshot({ path: join(OUT, 'call-detail.jpg'), quality: 92 })
     }
   }
   // "Your account": opened from the name at the foot of the sidebar.
@@ -228,7 +271,7 @@ if (ONLY === 'all' || ONLY === 'pages') {
   // One log row opened.
   await page.goto(`${BASE}/admin/logs`)
   await page.waitForLoadState('networkidle')
-  await page.locator('table tbody tr').first().click().catch(() => {})
+  await page.locator('table tbody tr').first().click()
   await page.waitForTimeout(800)
   await shoot(page, 'page-logs-detail', { phone: false })
   // The Ask drawer over the Overview, with an answer and its chart. Ask stays off, so the admin turns

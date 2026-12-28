@@ -13,8 +13,11 @@ Only `DATABASE_URL` and `GW_MASTER_KEY` are required.
 | `DATABASE_URL` | yes | `postgres://user:pass@host:5432/db` for production, or `sqlite:./gateway.db` for a trial. If the database sits behind a transaction-mode pooler (PgBouncer, Supabase's pooled port), add `?pgbouncer=true`. The gateway then turns off prepared statements and removes that value from the URL. A password with special characters must be URL-encoded. |
 | `GW_MASTER_KEY` | yes | Encrypts the provider keys you store. Make one with `openssl rand -base64 32`. It is 32 random bytes in base64. A key service can hold it instead: `aws-kms:<key ARN>` or `gcp-kms:<key resource name>`. See below. |
 | `PORT` | no | The port to listen on. Default `8787`. |
-| `PUBLIC_URL` | for email, sign-in with a provider, and the CLI | The address people use to open the gateway, for example `https://gateway.example.com`. It builds the links in emails and the sign-in redirect address. `http://` or `https://`, no trailing path. |
+| `GW_OWNER_EMAIL` | first setup | One administrator inbox for [owner verification](email.md). |
+| `GW_LOCAL_SETUP_KEY` | private development only | Node with a loopback `PUBLIC_URL` and no owner variable. Generate a random key with `openssl rand -hex 32` and enter it privately at signup. Never use on a shared host. |
+| `PUBLIC_URL` | for links, SSO and CLI | Canonical HTTPS gateway URL, without a path. |
 | `EMAIL_FROM` | for email | The From address of sign-in and alert emails: `alerts@example.com` or `Name <alerts@example.com>`. |
+| `AGENTMAIL_API_KEY` | one email sender | [Free assigned sender](email.md#free-sender-without-a-domain) with `EMAIL_FROM` set to the AgentMail inbox. |
 | `RESEND_API_KEY` | one email sender | Send email through Resend. |
 | `POSTMARK_SERVER_TOKEN` | one email sender | Send email through Postmark. |
 | `SMTP_URL` | one email sender | `smtp://user:pass@host:587`, or `smtps://` for TLS. Not available on Cloudflare Workers. |
@@ -28,9 +31,9 @@ Only `DATABASE_URL` and `GW_MASTER_KEY` are required.
 | `GW_OLD_MASTER_KEY` | only when rotating | The old master key value, used only by the rotate command. Remove it afterwards. |
 | `GW_DEV_FAKE_PROVIDER` | never in production | `1` adds a fake provider for local trials. The server prints a warning. |
 
-Most people need none of the address, email, or sign-in variables: an admin sets them on the dashboard's Settings page, and the gateway saves the dashboard address by itself at the first sign-in. A variable set here wins over the Settings page, and the page shows it as set by your hosting. Keys and client secrets saved on the page are sealed with the master key, like provider keys, and `rotate-master-key` moves them too.
+Set the owner inbox and [one sender](email.md) before creating a hosted account. Host variables take precedence over Settings. Saved dashboard secrets are encrypted with the master key.
 
-Email sender order, when more than one is set: Resend, Postmark, SMTP, SES. Only the first one found is used. If a sender is set but `EMAIL_FROM` is not, the server prints a warning and alerts are recorded without email.
+Email sender order, when more than one is set: AgentMail, Resend, Postmark, SMTP, SES. Only the first one found is used. If a sender is set but `EMAIL_FROM` is not, the server prints a warning and alerts are recorded without email.
 
 Each variable group is all or nothing. For example, setting `OIDC_GOOGLE_CLIENT_ID` without the secret stops the start and names the missing variable. Setting any sign-in provider without `PUBLIC_URL` also stops the start.
 
@@ -55,7 +58,7 @@ If you lose the master key, stored provider keys cannot be read. Add them again 
 
 ## First-time setup
 
-1. Start the gateway. Find the latest `Setup code` in its private log. At `/admin`, enter the code, name, email and password to create the first admin.
+1. [Configure email](email.md). Select **Send setup code** at `/admin` and use the code in the owner inbox to create the first admin.
 2. Add the provider key. It is stored encrypted and never shown again. Only its last 4 characters show.
 3. Choose the models: allow all of them, or choose one by one. The gateway gets each provider's model list and prices first. See [tiers-and-catalog.md](tiers-and-catalog.md).
 4. Connect the first app. This makes a namespace and a gateway token for it, and sends one test call. See [envelope.md](envelope.md).

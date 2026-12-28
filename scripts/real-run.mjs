@@ -20,7 +20,7 @@ const key = process.env.OPENROUTER_API_KEY
 if (!key) { console.error('Set OPENROUTER_API_KEY.'); process.exit(1) }
 
 const tmp = mkdtempSync(join(tmpdir(), 'gw-real-'))
-const env = { ...process.env, DATABASE_URL: `sqlite:${join(tmp, 'real.db')}`, GW_MASTER_KEY: Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64'), PORT: String(PORT) }
+const env = { ...process.env, PUBLIC_URL: BASE, GW_OWNER_EMAIL: '', GW_LOCAL_SETUP_KEY: webcrypto.randomUUID(), DATABASE_URL: `sqlite:${join(tmp, 'real.db')}`, GW_MASTER_KEY: Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64'), PORT: String(PORT) }
 delete env.OPENROUTER_API_KEY
 const gw = spawn('pnpm', ['exec', 'tsx', 'src/server.ts'], { cwd: join(ROOT, 'packages/gateway'), env, stdio: ['ignore', 'pipe', 'pipe'] })
 let log = ''
@@ -42,7 +42,7 @@ const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); i
 let failed = 0
 
 try {
-  await admin('/setup', { code: log.match(/Setup code: ([A-Z0-9-]+)/)[1], name: 'Real run', email: 'real@example.com', password: 'real-run-password-1' })
+  await admin('/setup', { code: env.GW_LOCAL_SETUP_KEY, name: 'Real run', email: 'real@example.com', password: 'real-run-password-1' })
   await admin('/keys', { provider: 'openrouter', label: 'OpenRouter key', secret: key })
   const sync = await admin('/sync', {})
   check(sync.providers.openrouter?.ok === true, `model list updated from OpenRouter (${sync.providers.openrouter?.added ?? 0} models)`)

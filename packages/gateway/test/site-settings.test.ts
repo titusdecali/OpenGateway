@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest'
-import { ensureSetupCode } from '../src/admin/signin'
+import { localSetupKey } from './admin-helpers'
 import { ensureInstance } from '../src/instance'
 import { getSetting } from '../src/settings'
 import { readSiteSecret, siteSource } from '../src/site'
 import { envMasterKey, newMasterKeyBase64 } from '../src/vault'
 import { rotateMasterKey } from '../src/vault-rotate'
 import { cloudflareSender } from '../src/email/cloudflare'
-import { client } from './admin-helpers'
-import { makeDeps } from './helpers'
+import { client, codeIn } from './admin-helpers'
+import { makeDeps, settleDeferred } from './helpers'
 
 // app.request() serves http://localhost, so this is the Origin a browser on it sends.
 const ORIGIN = 'http://localhost'
@@ -25,7 +25,7 @@ async function claimed(opts: { resendStatus?: number } = {}) {
   deps.site = siteSource({ publicUrl: null, email: null, emailFrom: null, oidc: {} })
   await ensureInstance(deps.db, deps.now())
   const admin = client(deps, { origin: ORIGIN })
-  expect((await admin.post('/setup', { ...owner, code: await ensureSetupCode(deps) })).status).toBe(200)
+  expect((await admin.post('/setup', { ...owner, code: localSetupKey(deps) })).status).toBe(200)
   return { deps, admin, calls }
 }
 
@@ -43,7 +43,7 @@ test('an address set on the server is never replaced', async () => {
   deps.site = siteSource({ publicUrl: 'http://localhost', email: null, emailFrom: null, oidc: {} })
   await ensureInstance(deps.db, deps.now())
   const admin = client(deps, { origin: ORIGIN })
-  await admin.post('/setup', { ...owner, code: await ensureSetupCode(deps) })
+  await admin.post('/setup', { ...owner, code: localSetupKey(deps) })
   expect(await getSetting(deps.db, 'site.address')).toBeNull()
   expect((await admin.put('/settings/address', { address: 'https://other.example.com' })).status).toBe(409)
 })
@@ -100,7 +100,7 @@ test('an email service set on the server cannot be changed on the page', async (
   deps.site = siteSource({ publicUrl: null, email: server, emailFrom: 'alerts@example.com', oidc: {} })
   await ensureInstance(deps.db, deps.now())
   const admin = client(deps, { origin: ORIGIN })
-  await admin.post('/setup', { ...owner, code: await ensureSetupCode(deps) })
+  await admin.post('/setup', { ...owner, code: localSetupKey(deps) })
   expect((await admin.put('/settings/email', { service: 'resend', from: 'a@example.com', key: RESEND_KEY })).status).toBe(409)
   expect((await (await admin.get('/settings')).json() as any).email).toMatchObject({ fromServer: true, sender: 'postmark', works: true })
 })
@@ -137,7 +137,7 @@ test('a Cloudflare sender reports the domain setup error', async () => {
   deps.site = siteSource({ publicUrl: null, email: cloudflareSender({ send: async () => { throw Object.assign(new Error('x'), { code: 'E_SENDER_DOMAIN_NOT_CONFIGURED' }) } }), emailFrom: 'alerts@example.com', oidc: {} })
   await ensureInstance(deps.db, deps.now())
   const admin2 = client(deps, { origin: ORIGIN })
-  await admin2.post('/setup', { ...owner, code: await ensureSetupCode(deps) })
+  await admin2.post('/setup', { ...owner, code: localSetupKey(deps) })
 
   const res = await admin2.post('/settings/email/test')
   expect(res.status).toBe(502)
@@ -151,4 +151,23 @@ test('only an admin can read or change these settings', async () => {
   const anon = client(deps, { origin: ORIGIN })
   expect((await anon.get('/settings')).status).toBe(401)
   expect((await anon.put('/settings/email', { service: 'resend', from: 'a@example.com', key: RESEND_KEY })).status).toBe(401)
+})
+
+test('owner can recover through a newly connected sender and replace the password', async () => {
+  const { deps, admin, calls } = await claimed()
+  const { email } = owner
+  const fresh = () => client(deps, { origin: ORIGIN })
+  expect((await admin.put('/settings/email', { service: 'resend', from: 'alerts@example.com', key: RESEND_KEY })).status).toBe(200)
+  const recovery = fresh()
+  expect((await recovery.post('/signin/email', { email })).status).toBe(200)
+  await settleDeferred(deps)
+  expect(calls[0]?.body.to).toEqual([email])
+  const code = codeIn(calls[0]!.body.text)
+  expect((await recovery.post('/signin/code', { email, code })).status).toBe(200)
+  const password = 'different password for recovery test'
+  expect((await recovery.put('/me/password', { password })).status).toBe(200)
+  expect((await admin.get('/me')).status).toBe(401)
+  expect((await fresh().post('/signin/code', { email, code })).status).toBe(403)
+  expect((await fresh().post('/signin/password', { email, password: owner.password })).status).not.toBe(200)
+  expect((await fresh().post('/signin/password', { email, password })).status).toBe(200)
 })

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { sendSigninCode, useSigninCode } from '../src/admin/signin'
 import { EmailError } from '../src/email/index'
-import { addUser } from './admin-helpers'
+import { addUser, codeIn } from './admin-helpers'
 import { makeDeps, seed } from './helpers'
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -12,19 +12,23 @@ const captureLogs = () => {
   return lines
 }
 
-test('a failed sign-in email puts the code in the log, and that code signs in', async () => {
+test('a rejected sign-in email never logs a code or leaves it usable', async () => {
   const { deps, settle } = await makeDeps()
   await seed(deps)
   await addUser(deps, 'bea', 'engineer')
   deps.emailFrom = 'gateway@example.com'
-  deps.email = { name: 'cloudflare', send: async () => { throw new EmailError('Cloudflare: E_RECIPIENT_NOT_ALLOWED') } }
+  let code = ''
+  deps.email = { name: 'cloudflare', send: async ({ text }) => {
+    code = codeIn(text)
+    throw new EmailError('provider echoed ' + code)
+  } }
   const lines = captureLogs()
   await sendSigninCode(deps, 'bea@example.com')
   await settle()
-  const line = lines.find((l) => l.startsWith('OpenGateway sign-in code for bea@example.com:'))
-  expect(line).toContain('the email failed: Cloudflare: E_RECIPIENT_NOT_ALLOWED')
-  const code = /: ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(line!)![1]!
-  expect(await useSigninCode(deps, 'bea@example.com', code)).toBe('bea')
+  expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  expect(lines.join(' ')).not.toContain(code)
+  expect(lines.join(' ')).toContain('sign-in email failed')
+  expect(await useSigninCode(deps, 'bea@example.com', code)).toBeNull()
 })
 
 test('the sender is read once, so removing the email service mid-send still logs the send', async () => {

@@ -199,12 +199,21 @@ async function sendPlan(c: Ctx): Promise<Plan> {
   return { to, unavailable: null }
 }
 
+// Recheck at delivery because a saved rule can outlive membership.
+export async function activeRecipients(db: Db, addresses: string[]): Promise<string[]> {
+  if (!addresses.length) return []
+  const rows = await db.selectFrom('users').select('email').where('disabled_at', 'is', null)
+    .where('email', 'in', addresses.map(a => a.toLowerCase())).execute()
+  const active = new Set(rows.map(r => r.email))
+  return addresses.filter(a => active.has(a.toLowerCase()))
+}
+
 function listedOf(rule: AlertRuleRow): string[] {
   try { return (JSON.parse(rule.recipients) as unknown[]).filter((a): a is string => typeof a === 'string') } catch { return [] /* stored text is always JSON; treat damage as empty */ }
 }
 
 async function recipientsOf(db: Db, rule: AlertRuleRow, scopeValue: string | null): Promise<string[]> {
-  const listed = listedOf(rule)
+  const listed = await activeRecipients(db, listedOf(rule))
   const ids: string[] = []
   if (rule.notify_owner === 1 && scopeValue !== null) {
     if (rule.scope_type === 'owner') ids.push(scopeValue)
@@ -293,7 +302,7 @@ async function recordEvent(c: Ctx, kind: 'breach' | 'recovery', emailed: boolean
  */
 async function sendSummary(deps: AlertDeps, from: string | null, rule: AlertRuleRow, kind: 'breach' | 'recovery', over: Ctx[], result: Result): Promise<void> {
   if (over.length === 0) return
-  const listed = listedOf(rule)
+  const listed = await activeRecipients(deps.db, listedOf(rule))
   let emailed = false
   let error: string | null = listed.length === 0 ? OVER_LIMIT_ERROR : !deps.email || !from ? 'email is not set up' : null
   if (!error && deps.email && from) {

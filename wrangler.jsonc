@@ -26,16 +26,17 @@
   // so a run every minute costs one small query when nothing is due.
   "triggers": { "crons": ["* * * * *"] },
 
-  // Keeps the Worker log, which is where the first setup code is printed.
+  // Worker diagnostics. No setup codes are logged.
   "observability": { "enabled": true },
 
   // Email through Cloudflare, with no key. Set up the From domain for sending first (docs/hosts/cloudflare.md, Email).
   // "send_email": [{ "name": "EMAIL" }],
 
   // Settings that are not secrets. Secrets are not written here. Set them with `wrangler secret put <NAME>`:
-  // GW_MASTER_KEY (required), RESEND_API_KEY or POSTMARK_SERVER_TOKEN, OIDC_* client secrets, CRON_SECRET.
+  // GW_MASTER_KEY (optional), RESEND_API_KEY or POSTMARK_SERVER_TOKEN, OIDC_* client secrets, CRON_SECRET.
   "vars": {
     // "PUBLIC_URL": "https://ai-gateway.example.workers.dev",
+    // "GW_OWNER_EMAIL": "admin@example.com",
     // "EMAIL_FROM": "OpenGateway <alerts@example.com>"
   }
 }

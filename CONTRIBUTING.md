@@ -68,6 +68,7 @@ Rules for tests:
 A local trial with no real key uses the fake provider. It needs a SQLite database. Never set these variables in production.
 
 ```
+export PUBLIC_URL=http://localhost:8787 GW_LOCAL_SETUP_KEY=$(openssl rand -hex 32)
 export GW_DEV_FAKE_PROVIDER=1 DATABASE_URL=sqlite:./dev.db GW_MASTER_KEY=$(openssl rand -base64 32)
 pnpm --filter @ai-gateway/gateway exec tsx scripts/fake-provider.ts &
 pnpm --filter @ai-gateway/gateway exec tsx scripts/dev-seed.ts

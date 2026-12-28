@@ -7,11 +7,14 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "pnpm -r test && pnpm test:py",
+    "test": "node --test scripts/setup-cloudflare.test.mjs && pnpm -r test && pnpm test:py",
     "test:py": "cd packages/sdk-py && python3 -m unittest discover -s tests",
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
     "dev:dashboard": "pnpm --filter @ai-gateway/dashboard dev",
+    "setup:email": "node scripts/setup-email.mjs",
+    "setup:cloudflare": "pnpm --filter @ai-gateway/dashboard build && node scripts/setup-cloudflare.mjs",
+    "deploy:cloudflare": "pnpm --filter @ai-gateway/dashboard build && wrangler deploy --config .wrangler/opengateway.json",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

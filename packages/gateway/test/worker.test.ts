@@ -101,69 +101,17 @@ test('the dashboard comes from the static assets binding, with security headers'
   expect(assetsAsked).toContain('/assets/app.js')
 })
 
-test('a setup code is printed once while there is no user, and not again by the next copy', async () => {
-  const logs: string[] = []
-  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
-  const { env } = makeEnv({ PUBLIC_URL: 'https://gw.example.com' })
-  const { ctx } = makeCtx()
-  const first = createWorker({ fetch: okFetch })
-  await call(first, env, ctx, '/healthz')
-  await call(first, env, ctx, '/healthz')
-  expect(logs.filter((l) => l.startsWith('Setup code: '))).toHaveLength(1)
-  expect(logs.join('\n')).toContain('https://gw.example.com/admin')
-  // A second copy of the Worker finds a live code and leaves it alone.
-  await call(createWorker({ fetch: okFetch }), env, ctx, '/healthz')
-  expect(logs.filter((l) => l.startsWith('Setup code: '))).toHaveLength(1)
-})
-
-test('a setup code that ten wrong tries used up is renewed by the scheduled run, at most once an hour', async () => {
-  const logs: string[] = []
-  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
-  let t = 1_800_000_000_000
-  const { env } = makeEnv({ PUBLIC_URL: 'https://gw.example.com' })
-  const { ctx, settle } = makeCtx()
-  const w = createWorker({ fetch: okFetch, now: () => t })
-  const codes = () => logs.filter((l) => l.startsWith('Setup code: ')).map((l) => /Setup code: (\S+)/.exec(l)![1]!)
-  const post = (code: string) => call(w, env, ctx, '/admin/api/setup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify({ code, email: 'a@example.com', name: 'A', password: 'correct horse battery' }) })
-  await call(w, env, ctx, '/healthz')
-  const [first] = codes()
-  for (let i = 0; i < 10; i++) expect((await post('AAAA-AAAA')).status).toBe(403)
-  // The same hour: nothing is renewed, even though the code is dead.
-  await w.scheduled({ cron: '* * * * *', scheduledTime: t }, env, ctx)
-  await settle()
-  expect(codes()).toEqual([first])
-  expect((await post(first!)).status).toBe(403)
-  t += 60 * 60 * 1000
-  await w.scheduled({ cron: '* * * * *', scheduledTime: t }, env, ctx)
-  await settle()
-  expect(codes()).toHaveLength(2)
-  expect(logs.at(-1)).toContain('https://gw.example.com/admin')
-  expect((await post(codes()[1]!)).status).toBe(200)
-})
-
-test('a setup code with tries left is not renewed by the scheduled run', async () => {
-  const logs: string[] = []
-  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
-  let t = 1_800_000_000_000
-  const { env } = makeEnv()
-  const { ctx, settle } = makeCtx()
-  const w = createWorker({ fetch: okFetch, now: () => t })
-  await call(w, env, ctx, '/healthz')
-  t += 2 * 60 * 60 * 1000
-  await w.scheduled({ cron: '* * * * *', scheduledTime: t }, env, ctx)
-  await settle()
-  expect(logs.filter((l) => l.startsWith('Setup code: '))).toHaveLength(1)
-})
-
-test('a setup refusal on a Worker says a new code appears in the log within the hour', async () => {
-  const { env } = makeEnv()
-  const { ctx } = makeCtx()
-  const w = createWorker({ fetch: okFetch })
-  const res = await call(w, env, ctx, '/admin/api/setup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify({ code: 'AAAA-AAAA', email: 'a@example.com', name: 'A', password: 'correct horse battery' }) })
-  expect(res.status).toBe(403)
-  const fix = ((await res.json()) as { error: { fix: string } }).error.fix
-  expect(fix).toContain('within the hour')
-  expect(fix).not.toContain('Restart')
+test('a new Worker verifies its configured owner across cold starts without logging credentials', async () => {
+  const sent: any[] = []
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const { env } = makeEnv({ GW_OWNER_EMAIL: 'owner@example.com', EMAIL_FROM: 'OpenGateway <noreply@example.com>',
+    EMAIL: { send: async (message: unknown) => { sent.push(message) } } })
+  const post = (path: string, body: object) => call(createWorker({ fetch: okFetch }), env, makeCtx().ctx, '/admin/api/setup' + path,
+    { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify(body) })
+  expect((await post('/email', {})).status).toBe(200)
+  const code = /code is ([A-Z0-9-]+)/.exec(sent[0].text)![1]
+  expect((await post('', { email: 'owner@example.com', name: 'Owner', password: 'correct horse battery', code })).status).toBe(200)
+  expect(JSON.stringify(log.mock.calls)).not.toContain(code)
 })
 
 test('no setup code is printed once a user exists', async () => {
@@ -280,4 +228,31 @@ test('the Worker bundle holds nothing that only runs on Node', async () => {
   }
   const imports = Object.values(result.metafile.inputs).flatMap((i) => i.imports.map((x) => x.path))
   expect(imports.filter((p) => p.startsWith('node:') || p === 'fs' || p === 'crypto' || p === 'net')).toEqual([])
+})
+
+test('AgentMail on a Worker handles signup and recovery without a sending domain or native binding', async () => {
+  const owner = 'owner@example.org'
+  const { env } = makeEnv({ GW_OWNER_EMAIL: owner, EMAIL_FROM: 'gateway@agentmail.to', AGENTMAIL_API_KEY: 'test-only' })
+  const messages: { to: string[]; text: string }[] = []
+  const w = createWorker({ fetch: async (url, init) => {
+    expect(String(url)).toBe('https://api.agentmail.to/v0/inboxes/gateway%40agentmail.to/messages/send')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-only')
+    messages.push(JSON.parse(String(init?.body)))
+    return Response.json({ message_id: 'test' })
+  } })
+  const post = async (path: string, payload: object) => {
+    const { ctx, settle } = makeCtx()
+    const res = await call(w, env, ctx, '/admin/api/' + path, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify(payload),
+    })
+    await settle()
+    expect(res.status).toBe(200)
+  }
+  await post('setup/email', {})
+  const code = /code is ([A-Z0-9-]+)/.exec(messages[0]!.text)![1]
+  await post('setup', { email: owner, name: 'Owner', password: 'correct horse battery', code })
+  await post('signin/email', { email: 'outside@example.org' })
+  await post('signin/email', { email: owner })
+  expect(messages.map(m => m.to)).toEqual([[owner], [owner]])
+  await post('signin/code', { email: owner, code: /([A-Z2-9]{4}-[A-Z2-9]{4})/.exec(messages[1]!.text)![1] })
 })

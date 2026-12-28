@@ -1,5 +1,7 @@
 # Deploy on Vercel
 
+For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+
 Vercel runs the gateway as a function that starts when a request comes. It keeps no files and runs no timer, so you need Postgres outside Vercel and Vercel Cron for jobs.
 
 ## What you need
@@ -47,7 +49,7 @@ In the Vercel project's environment variables. Do not put them in `vercel.json`.
 curl https://your-project.vercel.app/healthz
 ```
 
-Expected: `{"ok":true}`. Read the setup code in the project's **Logs** (search for `Setup code`). It prints when a copy of the function starts, no user exists yet, and no live code exists. A live code is never replaced, so the one you read stays valid for 24 hours. Open `/admin` and use it.
+Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
 
 Call the jobs by hand:
 

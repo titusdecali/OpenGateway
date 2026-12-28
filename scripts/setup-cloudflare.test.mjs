@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setup } from './setup-cloudflare.mjs'
+
+function simulate(answers, enabled = true) {
+  const calls = []
+  let verified = enabled
+  let saved
+  const ask = async () => answers.shift() ?? ''
+  function run(...args) {
+    const command = args.join(' ')
+    calls.push(command)
+    if (command === 'email sending list') return enabled ? '│ example.org │ notify.example.org │ yes │ ok │' : ''
+    if (command === 'email routing addresses list') return verified ? '│ id │ admin@example.org │ 2026-10-10 │ time │' : ''
+    if (command.startsWith('email routing addresses create')) verified = true
+    if (command.startsWith('d1 create')) return 'database_id = "12345678-1234-1234-1234-123456789012"'
+    return ''
+  }
+  return setup(ask, run, c => { saved = c }).then(() => ({ calls, saved }))
+}
+test('reuse enabled domain and verified destination without DNS changes or automatic deploy', async () => {
+  const { calls, saved } = await simulate(['admin@example.org', '2', '', 'y', 'n'])
+  assert.equal(calls.length, 3)
+  assert.equal(saved.vars.EMAIL_FROM, 'OpenGateway <noreply@notify.example.org>')
+  assert.equal(saved.vars.GW_OWNER_EMAIL, 'admin@example.org')
+  assert.equal(saved.d1_databases[0].database_id, '12345678-1234-1234-1234-123456789012')
+  assert.deepEqual(saved.send_email, [{ name: 'EMAIL' }])
+})
+test('new domain and destination require confirmation before provisioning', async () => {
+  const { calls, saved } = await simulate(['admin@example.org', '2', 'notify.example.org', '', 'y'], false)
+  assert.deepEqual(calls, ['email sending list'])
+  assert.equal(saved, undefined)
+  const approved = await simulate(['admin@example.org', '2', 'notify.example.org', 'y', 'y', '', 'y', 'y'], false)
+  assert.equal(approved.calls[1], 'email sending enable notify.example.org')
+  assert.equal(approved.calls[3], 'email routing addresses create admin@example.org')
+  assert.equal(approved.calls.at(-1), 'deploy --config .wrangler/opengateway.json')
+})
+test('reject invalid addresses and option-like inputs', async () => {
+  await assert.rejects(simulate(['a@b.com,c@d.com']))
+  await assert.rejects(simulate(['admin@example.org', '2', '--help']))
+})
+
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { provision } from './setup-email.mjs'
+
+test('default sender works without zone permissions and never stores the key in Wrangler config', async () => {
+  const answers = ['admin@example.org', '', 'y', 'y']
+  const commands = []
+  await setup(async () => answers.shift(), (...args) => {
+    commands.push(args)
+    return 'database_id = "12345678-1234-1234-1234-123456789012"'
+  }, config => {
+    assert.deepEqual(config.vars, {})
+    assert.equal(config.send_email, undefined)
+  }, async owner => { assert.equal(owner, 'admin@example.org'); return 'example@agentmail.to' })
+  assert.deepEqual(commands.map(args => args[0]), ['d1', 'deploy'])
+  assert.deepEqual(commands[1].slice(-2), ['--secrets-file', '.env.agentmail.json'])
+})
+
+test('signup requires consent and resumes failed verification without rotating the API key', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'og-test-'))
+  t.after(() => rmSync(dir, { force: true, recursive: true }))
+  const file = join(dir, 'mail.json')
+  const owner = 'admin@example.org'
+  const requests = []
+  const send = async (url, init) => {
+    requests.push(url)
+    const body = JSON.parse(init.body)
+    if (url.endsWith('/sign-up')) {
+      assert.equal(body.human_email, owner)
+      return Response.json({ inbox_id: 'example@agentmail.to', api_key: 'private-key' })
+    }
+    assert.equal(init.headers.authorization, 'Bearer private-key')
+    return body.otp_code === '123456' ? Response.json({ verified: true }) : new Response('private-key', { status: 400 })
+  }
+  await provision(owner, async () => '', send, file)
+  assert.equal(requests.length, 0)
+  const bad = async (_, hidden) => hidden ? '111111' : 'y'
+  await assert.rejects(provision(owner, bad, send, file), e => !e.message.includes('private-key') && e.message.includes('400'))
+  const ask = async (_, hidden) => { assert.ok(hidden); return '123456' }
+  await provision(owner, ask, send, file)
+  assert.equal(await provision(owner, ask, send, file), 'example@agentmail.to')
+  assert.equal(requests.length, 3)
+  assert.equal(statSync(file).mode & 0o077, 0)
+  assert.equal(readFileSync(file, 'utf8').includes('123456'), false)
+})

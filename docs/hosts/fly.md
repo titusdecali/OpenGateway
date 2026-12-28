@@ -1,5 +1,7 @@
 # Deploy on Fly.io
 
+For a new installation, configure [the owner inbox and one sender](../email.md) in the service environment before signup.
+
 Fly runs the image as a Machine. Use Fly Postgres, Supabase, Neon, or any Postgres 16 you can reach.
 
 ## What you need
@@ -52,10 +54,9 @@ With one Machine always running, the timer inside the container runs them. If yo
 
 ```
 curl https://<your-app>.fly.dev/healthz
-fly logs | grep "Setup code"
 ```
 
-Expected: `{"ok":true}`, then the setup code line. Open `/admin` and use it.
+Expected `{"ok":true}`. Open `/admin`, select **Send setup code** and check the owner inbox.
 
 ## Not run here
 

@@ -79,3 +79,7 @@ export async function signedIn(deps: Deps, email = 'ada@example.com', opts: Para
 export async function addUser(deps: Deps, id: string, role: Role, email = `${id}@example.com`) {
   await deps.db.insertInto('users').values({ id, email, name: id, role, created_at: deps.now() }).execute()
 }
+
+export function localSetupKey(deps: Deps) {
+  return deps.localSetupKey = 'private-test-only-0123456789abcdef'
+}
