@@ -92,7 +92,7 @@ test('signup requires consent and resumes failed verification without rotating t
   assert.equal(secrets.AGENTMAIL_API_KEY, 'private-key')
   assert.equal(Buffer.from(secrets.GW_MASTER_KEY, 'base64').length, 32)
   assert.equal(statSync(target).mode & 0o077, 0)
-  assert.throws(() => saveWorkerSecrets(null, target), { code: 'EEXIST' })
+  assert.throws(() => saveWorkerSecrets(null, 'test-hash', target), { code: 'EEXIST' })
 })
 
 import { adminCredentials, saveAdmin } from './setup-admin.mjs'

@@ -11,7 +11,8 @@ const file = '.wrangler/opengateway.json'
 const secretFile = '.env.opengateway-worker.json'
 
 // The initial secret bundle is private and never regenerated on updates.
-export function saveWorkerSecrets(mail, passwordHash, target = secretFile) {
+export function saveWorkerSecrets(mail, passwordHash, target) {
+  if (!target) throw new Error('Choose a private destination for Worker secrets.')
   if (!passwordHash) throw new Error('Missing administrator password hash.')
   const values = { GW_OWNER_PASSWORD_HASH: passwordHash, GW_MASTER_KEY: randomBytes(32).toString('base64') }
   if (mail) {
@@ -98,7 +99,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     run('whoami')
     await setup(ui.ask, run, (config, mail, hash) => {
       mkdirSync('.wrangler', { recursive: true })
-      saveWorkerSecrets(mail, hash)
+      saveWorkerSecrets(mail, hash, secretFile)
       writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
     })
   } catch (error) {
